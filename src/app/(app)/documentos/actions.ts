@@ -4,21 +4,16 @@ import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { z } from 'zod'
 import { requireStaff } from '@/lib/auth'
-import { approveWithPurchaseOrder, ErrorQuote } from '@/lib/quotes/service'
+import { ErrorQuote } from '@/lib/quotes/service'
 import { contextoDocument } from '@/lib/documents/queries'
 import { schemaSaveDocument } from '@/lib/documents/screens'
-import {
-  ErrorDocument,
-  prepareUpload,
-  registerDocument,
-  saveDeliveryNoteWithInvoice,
-} from '@/lib/documents/service'
+import { ErrorDocument, prepareUpload } from '@/lib/documents/service'
+import { saveDocumentRecord } from '@/lib/documents/save'
 import { errorsByPath, databaseErrorMessage } from '@/lib/forms'
 import type { Result } from '@/lib/result'
 import {
   changeDocumentLifecycle,
   changePaymentStatus,
-  financialDocumentData,
 } from '@/lib/finance/service'
 import { EQUIPMENT_REVENUE_PATH } from '@/lib/finance/report'
 import {
@@ -112,87 +107,13 @@ export async function saveDocument(
       message: 'Revisá los datos marcados',
       errors: errorsByPath(validado.error),
     }
-  const datos = validado.data
   try {
-    const supabase = await createClient()
-    let id = datos.id
-    if (id) {
-      const { data: document, error: query } = await supabase
-        .from('documentos')
-        .select('cliente_id, tipo')
-        .eq('id', id)
-        .single()
-      if (query) throw query
-      if (document.cliente_id !== datos.clientId)
-        throw new ErrorDocument('El documento pertenece a otro cliente')
-      if (document.tipo === 'remito' && datos.datos.tipo === 'remito') {
-        await saveDeliveryNoteWithInvoice(supabase, datos)
-      } else {
-        if (datos.linkedInvoiceId)
-          throw new ErrorDocument(
-            'Solo podés vincular la factura desde un remito',
-          )
-        if (!datos.budgets.length) {
-          const { data: existingLinks, error: linkError } = await supabase
-            .from('documento_presupuestos')
-            .select('cotizacion_id')
-            .eq('documento_id', id)
-            .limit(1)
-          if (linkError) throw linkError
-          if (document.tipo !== 'factura' || existingLinks.length)
-            throw new ErrorDocument('Elegí al menos un presupuesto')
-        }
-        const { error } = await supabase.rpc(
-          'actualizar_documento_con_archivos',
-          {
-            p_id: id,
-            p_datos: financialDocumentData(
-              datos.datos,
-              datos.finance,
-              datos.paymentCondition,
-            ),
-            ...(datos.budgets.length ? { p_presupuestos: datos.budgets } : {}),
-            ...(datos.datos.tipo === 'factura'
-              ? { p_remitos: datos.remitos }
-              : { p_remitos: [] }),
-            p_aplicaciones:
-              datos.finance !== undefined
-                ? null
-                : datos.datos.tipo === 'orden_pago'
-                  ? (datos.aplicaciones ?? null)
-                  : [],
-            p_archivos: datos.archivos,
-            p_quitar: datos.quitar,
-          },
-        )
-        if (error) throw error
-      }
-    } else if (datos.linkedInvoiceId) {
-      id = await saveDeliveryNoteWithInvoice(supabase, datos)
-    } else if (datos.cotizacion) {
-      id = await approveWithPurchaseOrder(
-        supabase,
-        datos.cotizacion.id,
-        datos.cotizacion.version,
-        datos.datos,
-        datos.archivos,
-      )
-    } else {
-      id = await registerDocument(supabase, {
-        ...datos,
-        remitos: datos.datos.tipo === 'factura' ? datos.remitos : [],
-        ...(datos.finance !== undefined
-          ? {}
-          : {
-              aplicaciones:
-                datos.datos.tipo === 'orden_pago'
-                  ? (datos.aplicaciones ?? [])
-                  : [],
-            }),
-      })
-    }
+    const id = await saveDocumentRecord(await createClient(), validado.data)
     actualizarScreens()
-    return { ok: true, datos: { id, presupuesto: datos.budgets[0] ?? null } }
+    return {
+      ok: true,
+      datos: { id, presupuesto: validado.data.budgets[0] ?? null },
+    }
   } catch (error) {
     return fallo(error)
   }
