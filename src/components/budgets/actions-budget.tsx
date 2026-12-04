@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, useTransition } from 'react'
+import { toast } from 'sonner'
 import { changeStatusBudget } from '@/app/(app)/presupuestos/actions'
 import { InlineConfirmation } from '@/components/form/confirmation-inline'
 import { Button } from '@/components/ui/button'
@@ -39,6 +40,7 @@ export function ActionsBudget({
           setError(result.message)
           return
         }
+        toast.success('Estado del presupuesto actualizado')
         setDestination(null)
         setError('')
         setReason('')

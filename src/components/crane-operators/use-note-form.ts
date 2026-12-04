@@ -9,6 +9,7 @@ import {
   type FormEvent,
 } from 'react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import {
   prepareOperatorUpload,
   sendOperatorNote,
@@ -95,6 +96,7 @@ export function useNoteForm(equipmentId: string, today: string) {
           setMessage(result.message)
           return
         }
+        toast.success('Remito enviado')
         router.push(`/operator/notes/${result.datos.id}`)
       } catch {
         setMessage(

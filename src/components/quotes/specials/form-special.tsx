@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { useEffect, useRef, useState } from 'react'
 import { FileUp, FileCheck2, Paperclip } from 'lucide-react'
 import {
@@ -114,6 +115,7 @@ export function FormSpecial({
         setErrors(r.errors ?? {})
         return
       }
+      toast.success(imported ? 'Cotización cargada' : 'Presupuesto guardado')
       router.push(
         nextStep === 'invoice'
           ? `/documentos/nuevo?tipo=factura&presupuesto=${r.datos.id}`

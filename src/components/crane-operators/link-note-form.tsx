@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from 'react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import {
   linkDeliveryNote,
   readLinkableBudgets,
@@ -88,6 +89,7 @@ export function LinkNoteForm({
           setMessage(result.message)
           return
         }
+        toast.success('Remito vinculado al presupuesto')
         router.refresh()
       } catch {
         setMessage(

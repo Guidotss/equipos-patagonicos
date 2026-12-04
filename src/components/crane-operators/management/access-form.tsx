@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from 'react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { updateStaffCraneOperatorAccess } from '@/app/(crane-management)/crane-operators/actions'
 import { Field } from '@/components/form/field'
 import { SectionForm } from '@/components/form/structure-form'
@@ -23,23 +24,21 @@ export function AccessForm({ operator }: { operator: ManagedCraneOperator }) {
   const [active, setActive] = useState(operator.active)
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [saved, setSaved] = useState(false)
   const [pending, startTransition] = useTransition()
   const saving = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
-    if (!message || saved) return
+    if (!message) return
     ;(
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
       formRef.current?.querySelector<HTMLElement>('[data-access-error]')
     )?.focus()
-  }, [message, errors, saved])
+  }, [message, errors])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving.current) return
-    setSaved(false)
     const parsed = setCraneOperatorAccessSchema.safeParse({
       userId: operator.userId,
       active,
@@ -60,8 +59,7 @@ export function AccessForm({ operator }: { operator: ManagedCraneOperator }) {
           setMessage(result.message)
           return
         }
-        setSaved(true)
-        setMessage('Acceso actualizado.')
+        toast.success('Acceso actualizado')
         router.refresh()
       } catch {
         setMessage(
@@ -89,10 +87,9 @@ export function AccessForm({ operator }: { operator: ManagedCraneOperator }) {
           <div
             tabIndex={-1}
             data-access-error
-            role={saved ? 'status' : undefined}
             className="rounded-lg outline-ring focus-visible:outline-2"
           >
-            <Alert variant={saved ? 'default' : 'destructive'}>
+            <Alert variant="destructive">
               <AlertDescription>{message}</AlertDescription>
             </Alert>
           </div>

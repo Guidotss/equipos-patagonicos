@@ -13,6 +13,7 @@ import {
 import type { UploadedFile } from '@/lib/documents/service'
 import { useRouter } from 'next/navigation'
 import { useCallback, useRef, useState, useTransition } from 'react'
+import { toast } from 'sonner'
 
 import {
   EMPTY_DOCUMENT_CONTEXT,
@@ -261,6 +262,7 @@ export function useDocumentForm(props: DocumentFormProps) {
         result.datos.financialVersion,
         refreshedDocument.payment_condition ?? '',
       )
+      toast.success('Estado del medio de pago actualizado')
     } catch {
       showError(
         'No se pudo confirmar el estado. Volvé a abrir el documento antes de reintentar.',
@@ -350,6 +352,7 @@ export function useDocumentForm(props: DocumentFormProps) {
           setErrors(result.errors ?? {})
           return
         }
+        toast.success(document ? 'Cambios guardados' : 'Documento guardado')
         router.push(
           result.datos.presupuesto
             ? `/presupuestos/${result.datos.presupuesto}`
