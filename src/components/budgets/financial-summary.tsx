@@ -80,7 +80,7 @@ export function FinancialSummary({
       </dl>
       <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-x-6 gap-y-2 border-t pt-4 text-sm">
         <SummaryLine label="Anticipos sin aplicar" value={advances} />
-        <SummaryLine label="Cheques pendientes" value={pendingChecks} />
+        <SummaryLine label="Pagos pendientes" value={pendingChecks} />
       </dl>
       {historicalAdvances.length ? (
         <p className="mt-3 text-sm text-muted-foreground">

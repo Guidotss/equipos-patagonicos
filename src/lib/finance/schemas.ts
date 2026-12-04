@@ -112,7 +112,9 @@ export const paymentInstrumentSchema = z
         ? ['pending', 'cleared', 'rejected', 'voided']
         : entry.kind === 'legacy_unidentified'
           ? ['legacy_recognized', 'legacy_unclassified', 'voided']
-          : ['confirmed', 'voided']
+          : entry.kind === 'transfer'
+            ? ['pending', 'confirmed', 'voided']
+            : ['confirmed', 'voided']
     if (!valid.includes(entry.status))
       ctx.addIssue({
         code: 'custom',
@@ -120,6 +122,17 @@ export const paymentInstrumentSchema = z
         message: 'El estado no corresponde al medio de pago',
       })
     validateSettlement(entry.status, entry.settledOn, ctx)
+    if (
+      entry.kind === 'transfer' &&
+      entry.status === 'pending' &&
+      !entry.dueOn
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['dueOn'],
+        message: 'Indicá la fecha programada de la transferencia',
+      })
+    }
     if (
       entry.kind === 'legacy_unidentified' &&
       [entry.receivedOn, entry.dueOn, entry.settledOn].some(

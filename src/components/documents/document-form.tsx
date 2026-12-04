@@ -181,6 +181,7 @@ export function DocumentForm(props: DocumentFormProps) {
                 errors={errors}
                 persistedIds={finance.persistedInstruments}
                 persistedAllocations={finance.persistedAllocations}
+                documentId={document?.id}
               />
             </>
           ) : null}

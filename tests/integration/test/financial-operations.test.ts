@@ -195,6 +195,36 @@ async function status(
 }
 
 describe('autoridad monetaria y auditoría financiera', () => {
+  it('reserva una transferencia futura y la acredita solo cuando se confirma', async () => {
+    const invoiceId = await invoice('100', {
+      invoiceAllocations: [billed('100')],
+    })
+    const transfer = {
+      ...instrument('transfer', '100', 'pending'),
+      dueOn: '2030-01-01',
+    }
+    const orderId = await order([transfer], invoiceId)
+    expect(await totals(invoiceId)).toMatchObject({
+      money: 0,
+      reserved: 100,
+    })
+    expect(
+      (
+        await sql<{ reserved_amount: string; available_amount: string }>(
+          'select reserved_amount::text, available_amount::text from public.v_facturas where id = $1',
+          [invoiceId],
+        )
+      )[0],
+    ).toEqual({ reserved_amount: '100.00', available_amount: '0.00' })
+    expect(
+      (await status(orderId, transfer.id, 1, 'confirmed', '2024-06-20')).error,
+    ).toBeNull()
+    expect(await totals(invoiceId)).toMatchObject({
+      money: 100,
+      reserved: 0,
+    })
+  })
+
   it('proyecta partes desiguales, retenciones, cheques y anulaciones sin duplicar la factura', async () => {
     const firstBudget = await newBudget(staff.client, clientId, marker)
     const secondBudget = await newBudget(staff.client, clientId, marker)

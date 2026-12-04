@@ -1,4 +1,4 @@
-create function private.write_payment_instruments(document_id uuid, entries jsonb)
+create or replace function private.write_payment_instruments(document_id uuid, entries jsonb)
 returns uuid[] language plpgsql set search_path = '' as $$
 declare entry jsonb; instrument_id uuid; existing public.payment_instruments%rowtype; retained uuid[] := '{}';
   instrument_amount numeric; received_on date; due_on date; settled_on date; instrument_kind text; instrument_status text;
@@ -15,7 +15,8 @@ begin
     instrument_amount := private.financial_decimal(entry -> 'amount');
     instrument_kind := entry ->> 'kind'; instrument_status := entry ->> 'status';
     if jsonb_typeof(entry -> 'kind') is distinct from 'string' or jsonb_typeof(entry -> 'status') is distinct from 'string'
-      or not ((instrument_kind in ('cash', 'transfer', 'withholding') and instrument_status in ('confirmed', 'voided'))
+      or not ((instrument_kind in ('cash', 'withholding') and instrument_status in ('confirmed', 'voided'))
+        or (instrument_kind = 'transfer' and instrument_status in ('pending', 'confirmed', 'voided'))
         or (instrument_kind = 'check' and instrument_status in ('pending', 'cleared', 'rejected', 'voided'))
         or (instrument_kind = 'legacy_unidentified' and instrument_status in ('legacy_recognized', 'legacy_unclassified', 'voided'))) then
       raise exception 'Medio o estado de pago inválido' using errcode = 'P0001';
@@ -26,6 +27,8 @@ begin
     end if;
     received_on := private.financial_date(entry -> 'receivedOn'); due_on := private.financial_date(entry -> 'dueOn');
     settled_on := private.financial_date(entry -> 'settledOn');
+    if instrument_kind = 'transfer' and instrument_status = 'pending' and due_on is null then
+      raise exception 'Indicá la fecha programada de la transferencia' using errcode = 'P0001'; end if;
     if instrument_status in ('confirmed', 'cleared') and settled_on is null then
       raise exception 'Indicá la fecha efectiva de cobro' using errcode = 'P0001'; end if;
     if settled_on > private.hoy_argentina() or (instrument_status in ('pending', 'rejected') and settled_on is not null)

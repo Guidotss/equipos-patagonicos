@@ -30,9 +30,11 @@ import { createClient } from '@/lib/supabase/client'
 export function FormSpecial({
   origen,
   today,
+  nextStep,
 }: {
   origen: 'importada' | 'directa'
   today: string
+  nextStep?: 'invoice'
 }) {
   const router = useRouter()
   const [cliente, setClient] = useState<ClientSearchResult | null>(null)
@@ -113,9 +115,11 @@ export function FormSpecial({
         return
       }
       router.push(
-        imported
-          ? `/cotizaciones/${r.datos.id}`
-          : `/presupuestos/${r.datos.id}`,
+        nextStep === 'invoice'
+          ? `/documentos/nuevo?tipo=factura&presupuesto=${r.datos.id}`
+          : imported
+            ? `/cotizaciones/${r.datos.id}`
+            : `/presupuestos/${r.datos.id}`,
       )
     } catch {
       setMessage(
@@ -143,12 +147,18 @@ export function FormSpecial({
     <Content className="mx-auto w-full max-w-6xl pb-28">
       <HeaderForm
         titulo={
-          imported ? 'Cargar cotización existente' : 'Presupuesto directo'
+          imported
+            ? 'Cargar cotización existente'
+            : nextStep === 'invoice'
+              ? 'Cargar factura sin cotización'
+              : 'Presupuesto directo'
         }
         descripcion={
           imported
             ? 'Conservá el número y el PDF original de la cotización.'
-            : 'Registrá un trabajo acordado sin cotización formal.'
+            : nextStep === 'invoice'
+              ? 'Registrá el trabajo acordado. Después cargá la factura y continuá con órdenes de compra, remitos y pagos.'
+              : 'Registrá un trabajo acordado sin cotización formal.'
         }
       />
       <form ref={form} onSubmit={save} noValidate className="space-y-6">
@@ -319,9 +329,16 @@ export function FormSpecial({
           </Alert>
         ) : null}
         <ActionsForm
-          back="/cotizaciones"
+          back={
+            nextStep === 'invoice' ? '/cotizaciones/cargar' : '/cotizaciones'
+          }
           textButton={
-            progreso || (imported ? 'Cargar cotización' : 'Crear presupuesto')
+            progreso ||
+            (imported
+              ? 'Cargar cotización'
+              : nextStep === 'invoice'
+                ? 'Crear trabajo y continuar con la factura'
+                : 'Crear presupuesto')
           }
           disabled={busy}
         />

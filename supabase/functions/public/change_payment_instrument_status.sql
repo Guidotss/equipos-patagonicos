@@ -1,5 +1,5 @@
 -- Cambia el estado de un medio de cobro.
-create function public.change_payment_instrument_status(
+create or replace function public.change_payment_instrument_status(
   p_op_id uuid,
   p_instrument_id uuid,
   p_expected_version bigint,
@@ -37,8 +37,12 @@ end if;
 if p_status is null
 or not (
   (
-    instrument.kind in ('cash', 'transfer', 'withholding')
+    instrument.kind in ('cash', 'withholding')
     and p_status in ('confirmed', 'voided')
+  )
+  or (
+    instrument.kind = 'transfer'
+    and p_status in ('pending', 'confirmed', 'voided')
   )
   or (
     instrument.kind = 'check'

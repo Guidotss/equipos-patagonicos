@@ -94,7 +94,7 @@ function CheckReplacement({
   )
 }
 
-function CheckActions({
+function PaymentStatusActions({
   instrument,
   onStatus,
   error,
@@ -117,7 +117,8 @@ function CheckActions({
     if (error && 'settledOn' in error) dateInput.current?.focus()
   }, [error])
   if (instrument.status === 'voided') return null
-  const id = `check-action-${instrument.id}`
+  const isTransfer = instrument.kind === 'transfer'
+  const id = `payment-action-${instrument.id}`
   return (
     <div
       ref={container}
@@ -127,7 +128,7 @@ function CheckActions({
       {instrument.status === 'pending' ? (
         <Field
           id={`${id}-date`}
-          label="Fecha de acreditación"
+          label={isTransfer ? 'Fecha de realización' : 'Fecha de acreditación'}
           error={dateError}
         >
           <Input
@@ -159,20 +160,35 @@ function CheckActions({
               type="button"
               variant="outline"
               disabled={!date}
-              onClick={() => onStatus(instrument, 'cleared', date, reason)}
+              onClick={() =>
+                onStatus(
+                  instrument,
+                  isTransfer ? 'confirmed' : 'cleared',
+                  date,
+                  reason,
+                )
+              }
             >
-              Acreditar cheque
+              {isTransfer
+                ? 'Confirmar transferencia realizada'
+                : 'Acreditar cheque'}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onStatus(instrument, 'rejected', null, reason)}
-            >
-              Rechazar cheque
-            </Button>
+            {!isTransfer ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onStatus(instrument, 'rejected', null, reason)}
+              >
+                Rechazar cheque
+              </Button>
+            ) : null}
           </>
         ) : null}
-        {instrument.status === 'cleared' || instrument.status === 'rejected' ? (
+        {instrument.status === 'cleared' ||
+        instrument.status === 'rejected' ||
+        (isTransfer &&
+          instrument.status === 'confirmed' &&
+          instrument.dueOn) ? (
           <Button
             type="button"
             variant="outline"
@@ -256,6 +272,7 @@ export function PaymentInstrumentsSection({
                       kind,
                       status: kind === 'check' ? 'pending' : 'confirmed',
                       settledOn: null,
+                      dueOn: null,
                     })
                   }}
                 >
@@ -288,25 +305,41 @@ export function PaymentInstrumentsSection({
                   }
                 />
               </Field>
-              <Field id={`${prefix}-status`} label="Estado">
+              <Field
+                id={`${prefix}-status`}
+                label={row.kind === 'transfer' ? 'Transferencia' : 'Estado'}
+              >
                 <NativeSelect
                   id={`${prefix}-status`}
                   className="w-full"
                   value={row.status}
-                  disabled={persistedIds.has(row.id) || row.kind !== 'check'}
+                  disabled={
+                    persistedIds.has(row.id) ||
+                    !['check', 'transfer'].includes(row.kind)
+                  }
                   onChange={(event) =>
                     change(index, {
                       status: event.target.value as PaymentInstrument['status'],
                       settledOn: null,
+                      dueOn:
+                        event.target.value === 'pending' ? row.dueOn : null,
                     })
                   }
                 >
                   {(row.kind === 'check' && !persistedIds.has(row.id)
                     ? ['pending', 'cleared']
-                    : [row.status]
+                    : row.kind === 'transfer' && !persistedIds.has(row.id)
+                      ? ['confirmed', 'pending']
+                      : [row.status]
                   ).map((status) => (
                     <NativeSelectOption key={status} value={status}>
-                      {STATUSES[status as keyof typeof STATUSES]}
+                      {row.kind === 'transfer'
+                        ? status === 'confirmed'
+                          ? 'Inmediata'
+                          : status === 'pending'
+                            ? 'Futura'
+                            : STATUSES[status as keyof typeof STATUSES]
+                        : STATUSES[status as keyof typeof STATUSES]}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
@@ -327,6 +360,24 @@ export function PaymentInstrumentsSection({
                     value={row.settledOn ?? ''}
                     onChange={(event) =>
                       change(index, { settledOn: event.target.value || null })
+                    }
+                  />
+                </Field>
+              ) : null}
+              {row.kind === 'transfer' && row.status === 'pending' ? (
+                <Field
+                  id={`${prefix}-due`}
+                  label="Fecha programada"
+                  error={
+                    fieldErrors[`finance.paymentInstruments.${index}.dueOn`]
+                  }
+                >
+                  <Input
+                    id={`${prefix}-due`}
+                    type="date"
+                    value={row.dueOn ?? ''}
+                    onChange={(event) =>
+                      change(index, { dueOn: event.target.value || null })
                     }
                   />
                 </Field>
@@ -379,8 +430,9 @@ export function PaymentInstrumentsSection({
                   </Field>
                 </>
               ) : null}
-              {row.kind === 'check' && persistedIds.has(row.id) ? (
-                <CheckActions
+              {(row.kind === 'check' || row.kind === 'transfer') &&
+              persistedIds.has(row.id) ? (
+                <PaymentStatusActions
                   instrument={row}
                   onStatus={onStatus}
                   error={errors[row.id]}

@@ -64,4 +64,22 @@ describe('distribuciones financieras', () => {
       }).success,
     ).toBe(false)
   })
+  it('distingue transferencias programadas de las realizadas', () => {
+    const transfer = { ...check, kind: 'transfer' }
+    expect(
+      schemaFinance.safeParse({ paymentInstruments: [transfer] }).success,
+    ).toBe(true)
+    expect(
+      schemaFinance.safeParse({
+        paymentInstruments: [{ ...transfer, dueOn: null }],
+      }).success,
+    ).toBe(false)
+    expect(
+      schemaFinance.safeParse({
+        paymentInstruments: [
+          { ...transfer, status: 'confirmed', settledOn: null },
+        ],
+      }).success,
+    ).toBe(false)
+  })
 })

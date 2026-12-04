@@ -211,7 +211,7 @@ export function useDocumentForm(props: DocumentFormProps) {
       setStatusErrors({ [instrument.id]: { message } })
     if (dirty) {
       showError(
-        'Guardá los cambios y archivos antes de modificar el estado del cheque.',
+        'Guardá los cambios y archivos antes de modificar el estado del medio de pago.',
       )
       return
     }

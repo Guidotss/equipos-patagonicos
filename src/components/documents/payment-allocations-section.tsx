@@ -14,6 +14,7 @@ import type { PaymentAllocation } from '@/lib/finance/contracts'
 import type { DocumentContext } from '@/lib/documents/screens'
 import type { DocumentFinanceState } from './use-document-finance'
 import { paymentInvoiceCapacity } from './payment-capacity'
+import { suggestPaymentAllocations } from './payment-allocation-suggestion'
 
 type Props = {
   finance: DocumentFinanceState
@@ -23,6 +24,7 @@ type Props = {
   errors: Record<string, string>
   persistedIds: Set<string>
   persistedAllocations: PaymentAllocation[]
+  documentId?: string
 }
 const label = (kind: string) =>
   ({
@@ -42,6 +44,7 @@ export function PaymentAllocationsSection({
   errors,
   persistedIds,
   persistedAllocations,
+  documentId,
 }: Props) {
   const { paymentAllocations: rows, paymentInstruments: instruments } =
     finance.snapshot
@@ -64,7 +67,11 @@ export function PaymentAllocationsSection({
   )
   const pending = sumCents(
     active
-      .filter((item) => item.kind === 'check' && item.status === 'pending')
+      .filter(
+        (item) =>
+          ['check', 'transfer'].includes(item.kind) &&
+          item.status === 'pending',
+      )
       .map((item) => amount(item.amount)),
   )
   const legacy = sumCents(
@@ -88,7 +95,11 @@ export function PaymentAllocationsSection({
   )
   const pendingUnassigned = sumCents(
     active
-      .filter((item) => item.kind === 'check' && item.status === 'pending')
+      .filter(
+        (item) =>
+          ['check', 'transfer'].includes(item.kind) &&
+          item.status === 'pending',
+      )
       .map(remainder),
   )
   const unclassified = sumCents(
@@ -107,12 +118,51 @@ export function PaymentAllocationsSection({
     () => paymentInvoiceCapacity(context, persistedIds, finance.snapshot),
     [context, persistedIds, finance.snapshot],
   )
+  const suggestion = useMemo(
+    () =>
+      suggestPaymentAllocations(
+        context,
+        selectedBudgetIds,
+        finance.snapshot,
+        documentId,
+      ),
+    [context, selectedBudgetIds, finance.snapshot, documentId],
+  )
   return (
     <Card
       titulo="Aplicación del cobro"
       descripcion="Asigná cada porción de un medio a un trabajo y, si corresponde, a una factura."
     >
       <div className="flex flex-col gap-4">
+        {suggestion.kind === 'ready' ? (
+          <div className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
+            <p>
+              Encontramos una factura compatible con este trabajo y saldo para
+              todos los medios. Revisá los destinos antes de guardar.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-fit"
+              onClick={() =>
+                finance.updateAllocations(
+                  suggestion.allocations.map((allocation) => ({
+                    ...allocation,
+                    id: crypto.randomUUID(),
+                  })),
+                )
+              }
+            >
+              Asignar medios a la factura
+            </Button>
+          </div>
+        ) : null}
+        {suggestion.kind === 'duplicate' ? (
+          <p role="alert" className="rounded-md border bg-muted p-3 text-sm">
+            Hay otra orden de pago activa con los mismos medios e importes.
+            Revisá cuál corresponde antes de asignarlos automáticamente.
+          </p>
+        ) : null}
         {rows.map((row, index) => {
           const prefix = `payment-allocation-${row.id ?? index}`
           return (
@@ -280,7 +330,8 @@ export function PaymentAllocationsSection({
               {
                 id: crypto.randomUUID(),
                 instrumentId: active[0].id,
-                budgetId: null,
+                budgetId:
+                  selectedBudgetIds.length === 1 ? selectedBudgetIds[0] : null,
                 invoiceId: null,
                 amount: '',
               },
@@ -291,7 +342,8 @@ export function PaymentAllocationsSection({
         </Button>
         <p className="text-sm text-muted-foreground">
           Sin factura, un medio acreditado queda como anticipo del trabajo. Un
-          cheque pendiente expresa solo un destino previsto.
+          cheque o transferencia pendiente expresa solo un destino previsto.
+          Para ver las facturas disponibles, primero seleccioná el trabajo.
         </p>
         <div className="grid gap-2 rounded-md bg-muted p-4 text-sm sm:grid-cols-2">
           <p>
@@ -319,7 +371,7 @@ export function PaymentAllocationsSection({
             </p>
           ) : null}
           <p>
-            Cheques pendientes: {formatFinancialAmount(centsToDecimal(pending))}
+            Pagos pendientes: {formatFinancialAmount(centsToDecimal(pending))}
           </p>
           <p>
             Reconocido sin asignar a un trabajo:{' '}
@@ -327,7 +379,7 @@ export function PaymentAllocationsSection({
           </p>
           {pendingUnassigned > BigInt(0) ? (
             <p>
-              Cheques pendientes sin destino:{' '}
+              Pagos pendientes sin destino:{' '}
               {formatFinancialAmount(centsToDecimal(pendingUnassigned))}
             </p>
           ) : null}
