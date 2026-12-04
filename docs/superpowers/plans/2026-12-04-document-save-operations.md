@@ -42,7 +42,7 @@
 - Modify: `docs/superpowers/plans/2026-12-04-document-save-operations.md` para marcar las tareas terminadas.
 
 - [x] Ejecutar lint, typecheck, pruebas unitarias y `git diff --check`.
-- [x] Comprobar la disponibilidad del entorno descartable para integración: Docker no está en ejecución.
+- [x] Ejecutar la integración completa en un Supabase descartable.
 - [x] Revisar el diff para confirmar que no cambiaron contratos de cliente ni parámetros de base.
 
-Verificación: 61 archivos y 685 pruebas unitarias aprobados; lint, TypeScript y build de producción con Webpack aprobados. Las pruebas de integración requieren Docker y quedaron pendientes por no estar el daemon disponible.
+Verificación: 61 archivos y 685 pruebas unitarias aprobados; integración: 483 aprobadas y 9 omitidas; lint, TypeScript y build de producción con Webpack aprobados. La corrida completa de Playwright aprobó 109 casos y detectó dos expectativas de texto anteriores al cambio; la repetición de los dos archivos afectados aprobó sus cinco casos, incluidos los dos que la corrida completa no había ejecutado. `npm run check` llega hasta `db:functions:check`, que informa diferencias preexistentes entre los archivos de definiciones SQL y las migraciones; esta extracción no modifica SQL.

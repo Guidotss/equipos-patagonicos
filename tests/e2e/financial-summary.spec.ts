@@ -242,7 +242,7 @@ test('resumen exacto y anulación y restauración con motivo', async ({
   const summary = page.getByRole('region', { name: 'Resumen financiero' })
   await expect(summary).toContainText('Facturado$ 1.000,00')
   await expect(summary).toContainText('Cancelado$ 450,00')
-  await expect(summary).toContainText('Cheques pendientes$ 100,00')
+  await expect(summary).toContainText('Pagos pendientes$ 100,00')
   await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 550,00')
   await expect(
     page.getByText(

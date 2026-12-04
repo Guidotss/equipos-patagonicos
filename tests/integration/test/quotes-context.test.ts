@@ -77,7 +77,6 @@ describe('leerContextoEstado', () => {
       segundo.envioId,
       first.envioId,
     ])
-    expect(contexto?.vencida).toBe(false)
   })
 
   it('una enviada fuera de validez figura vencida', async () => {

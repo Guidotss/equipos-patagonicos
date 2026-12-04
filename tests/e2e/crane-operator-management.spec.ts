@@ -465,7 +465,7 @@ test('actividad conserva la grúa de cada remito y ordena por envío', async ({
     .click()
   accessRequest = await request
   await expect(
-    page.getByText('Acceso actualizado.', { exact: true }),
+    page.getByText('Acceso actualizado', { exact: true }),
   ).toBeVisible()
   await expect
     .poll(() =>
@@ -560,7 +560,7 @@ test('segundo personal gestiona acceso y rechaza destinos de personal o administ
     .getByRole('button', { name: 'Guardar acceso', exact: true })
     .click()
   await expect(
-    page.getByText('Acceso actualizado.', { exact: true }),
+    page.getByText('Acceso actualizado', { exact: true }),
   ).toBeVisible()
   await expect(
     page.getByRole('heading', { name: 'Remitos enviados', exact: true }),
@@ -592,7 +592,7 @@ test('segundo personal gestiona acceso y rechaza destinos de personal o administ
     .getByRole('button', { name: 'Guardar acceso', exact: true })
     .click()
   await expect(
-    page.getByText('Acceso actualizado.', { exact: true }),
+    page.getByText('Acceso actualizado', { exact: true }),
   ).toBeVisible()
   const reactivated = await withBase(
     async (db) =>
@@ -676,6 +676,6 @@ test('filtros y paginación conviven con las asignaciones históricas', async ({
     .getByRole('button', { name: 'Guardar acceso', exact: true })
     .click()
   await expect(
-    page.getByText('Acceso actualizado.', { exact: true }),
+    page.getByText('Acceso actualizado', { exact: true }),
   ).toBeVisible()
 })
