@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.EP_TESTS_RUNNER === '1' ? '.next-e2e' : '.next',
   devIndicators: process.env.EP_TESTS_RUNNER === '1' ? false : undefined,
   experimental: {
-    agentUpgrade: process.env.EP_TESTS_RUNNER === '1' ? false : undefined,
+    agentUpgrade: process.env.EP_TESTS_RUNNER === '1' ? false : 'security',
   },
   /* config options here */
   // react-pdf usa módulos de Node (fontkit, yoga): se carga sin empaquetar.
