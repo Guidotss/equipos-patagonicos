@@ -91,9 +91,11 @@ function addIebInstrument(
 function parseIeb(text: string): PaymentOrderProposal | null {
   const header = /\bORDPAG\s+(\d+)\s*\n\s*(\d{1,2}\/\d{1,2}\/\d{4})/.exec(text)
   if (!header) return null
+  const issuedOn = parsePrintedDate(header[2])
+  if (!issuedOn) return null
 
   const totalMatch = new RegExp(
-    String.raw`^NIF\s+\S+\s+\S+\s+\S+\s+(${ARGENTINE_AMOUNT})`,
+    String.raw`^NIF\s+\S+\s+\S+\s+\S+\s+(${ARGENTINE_AMOUNT})(?![\d.,])`,
     'm',
   ).exec(text)
   const total = totalMatch && parsePrintedAmount(totalMatch[1], 'ieb')
@@ -139,7 +141,7 @@ function parseIeb(text: string): PaymentOrderProposal | null {
   return reconcile({
     format: 'ieb',
     number: header[1],
-    issuedOn: parsePrintedDate(header[2]),
+    issuedOn,
     total,
     instruments,
     warnings,
@@ -152,9 +154,11 @@ function parseJmb(text: string): PaymentOrderProposal | null {
       text,
     )
   if (!header || !/\bJMB\b/i.test(text)) return null
+  const issuedOn = parsePrintedDate(header[2])
+  if (!issuedOn) return null
 
   const totalMatch = new RegExp(
-    String.raw`TOTAL ORDEN DE PAGO\s*:\s*(${ENGLISH_AMOUNT})`,
+    String.raw`TOTAL ORDEN DE PAGO\s*:\s*(${ENGLISH_AMOUNT})(?![\d.,])`,
     'i',
   ).exec(text)
   const total = totalMatch && parsePrintedAmount(totalMatch[1], 'jmb')
@@ -193,7 +197,7 @@ function parseJmb(text: string): PaymentOrderProposal | null {
   return reconcile({
     format: 'jmb',
     number: header[1],
-    issuedOn: parsePrintedDate(header[2]),
+    issuedOn,
     total,
     instruments,
     warnings: [],

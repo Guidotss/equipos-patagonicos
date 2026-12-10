@@ -198,6 +198,31 @@ describe('extractPaymentOrder', () => {
     )
   })
 
+  it.each([
+    ['ieb.txt', '5.566.000,00', '5.566.000,001'],
+    [
+      'jmb.txt',
+      'TOTAL ORDEN DE PAGO: 4,101,900.00',
+      'TOTAL ORDEN DE PAGO: 4,101,900.001',
+    ],
+  ])('rechaza un total con tres decimales en %s', (name, valid, malformed) => {
+    expect(
+      extractPaymentOrder(fixture(name).replaceAll(valid, malformed)),
+    ).toBeNull()
+  })
+
+  it.each([
+    ['ieb.txt', '16/11/2026', '31/02/2026'],
+    ['jmb.txt', 'Fecha : 01/12/2026', 'Fecha : 31/02/2026'],
+  ])(
+    'rechaza una fecha de emisión imposible en %s',
+    (name, valid, malformed) => {
+      expect(
+        extractPaymentOrder(fixture(name).replaceAll(valid, malformed)),
+      ).toBeNull()
+    },
+  )
+
   it('no reconoce texto vacío ni otros documentos', () => {
     expect(extractPaymentOrder('')).toBeNull()
     expect(
