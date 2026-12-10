@@ -15,6 +15,8 @@ import {
 import { formatCurrency } from '@/lib/format/amounts'
 import { formatFinancialAmount, parseDecimalCents } from '@/lib/finance/amounts'
 import { formatShortDate } from '@/lib/format/dates'
+import type { FinanceByDocument } from '@/lib/finance/contracts'
+import { PaymentOrderInstruments } from './payment-order-instruments'
 
 const TITULOS: Record<DocumentType, string> = {
   orden_compra: 'Órdenes de compra',
@@ -30,6 +32,7 @@ export function SectionsDocuments({
   facturas,
   anulados,
   aplicaciones,
+  financeByDocument,
 }: {
   budgetId: string
   documentos: Document[]
@@ -37,6 +40,7 @@ export function SectionsDocuments({
   facturas: Invoice[]
   anulados: boolean
   aplicaciones: { op_id: string; factura_id: string; monto_aplicado: number }[]
+  financeByDocument: FinanceByDocument
 }) {
   const invoicesById = new Map(facturas.map((invoice) => [invoice.id, invoice]))
   return (
@@ -185,6 +189,15 @@ export function SectionsDocuments({
                             ))}
                           </ul>
                         </div>
+                        {tipo === 'orden_pago' ? (
+                          <PaymentOrderInstruments
+                            instruments={
+                              financeByDocument[document.id]
+                                ?.paymentInstruments ?? []
+                            }
+                            orderVoided={Boolean(document.deleted_at)}
+                          />
+                        ) : null}
                         <div className="flex flex-wrap items-start gap-2">
                           {!document.deleted_at ? (
                             <>

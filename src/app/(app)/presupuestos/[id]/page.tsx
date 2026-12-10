@@ -168,6 +168,7 @@ export default async function BudgetPage({
           facturas={contexto.facturas}
           anulados={budget.presupuesto_estado === 'anulado'}
           aplicaciones={aplicaciones.data!}
+          financeByDocument={contexto.financeByDocument}
         />
         <div className="flex justify-between gap-4 text-sm">
           <Link
