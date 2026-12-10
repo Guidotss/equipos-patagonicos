@@ -165,6 +165,26 @@ describe('extractPaymentOrder', () => {
     )
   })
 
+  it('conserva cheques IEB con igual referencia emitidos por bancos diferentes', () => {
+    const text = fixture('ieb.txt').replace(
+      '0B 51000 4/12/2026 4.702.543,40ECHEQ BBVA 123456\nNIF',
+      '0B 51000 4/12/2026 4.702.543,40ECHEQ OTRO 123456\nNIF',
+    )
+    const proposal = extractPaymentOrder(text)
+
+    expect(
+      proposal?.instruments
+        .filter((item) => item.kind === 'check')
+        .map(({ bank, reference }) => ({ bank, reference })),
+    ).toEqual([
+      { bank: 'BBVA', reference: '123456' },
+      { bank: 'OTRO', reference: '123456' },
+    ])
+    expect(proposal?.warnings).not.toContain(
+      'La copia de la orden contiene datos diferentes para el cheque 123456.',
+    )
+  })
+
   it('advierte cuando el total no coincide con la suma exacta', () => {
     const proposal = extractPaymentOrder(
       fixture('jmb.txt').replace(

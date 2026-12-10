@@ -68,13 +68,15 @@ function addIebInstrument(
   warnings: string[],
   instrument: ProposedPaymentInstrument,
 ): void {
-  const key = `${instrument.kind}:${instrument.reference}`
+  const key =
+    instrument.kind === 'check'
+      ? `check:${instrument.bank.toUpperCase()}:${instrument.reference}`
+      : `withholding:${instrument.reference}`
   const previous = seen.get(key)
   if (previous) {
     if (
       previous.amount !== instrument.amount ||
-      previous.dueOn !== instrument.dueOn ||
-      previous.bank !== instrument.bank
+      previous.dueOn !== instrument.dueOn
     ) {
       const label = instrument.kind === 'check' ? 'el cheque' : 'la retención'
       const warning = `La copia de la orden contiene datos diferentes para ${label} ${instrument.reference}.`
