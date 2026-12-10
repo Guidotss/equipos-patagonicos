@@ -16,10 +16,10 @@
 
 **Files:** modificar `src/app/(app)/presupuestos/[id]/page.tsx`, `src/components/budgets/sections-documents.tsx`; crear `src/components/budgets/payment-order-instruments.tsx` y `src/components/budgets/test/payment-order-instruments.test.ts` (modelo puro; Vitest solo incluye `src/**/test/*.test.ts`).
 
-- [ ] Escribir prueba del modelo de filas con OP activa que tiene cheque pendiente y retención confirmada, y OP anulada. La lista debe mostrar importes, vencimientos y estados; solo la activa ofrece acciones. Ejecutar `npx vitest run --project unit src/components/budgets/test/payment-order-instruments.test.ts` y comprobar que falla por función ausente.
-- [ ] Pasar `contexto.financeByDocument` al listado y renderizar `PaymentOrderInstruments` para OP. Usar `formatFinancialAmount`, `formatShortDate` y etiquetas en español. Mantener orden estable, cero duplicados y ancho móvil sin desbordes.
-- [ ] Repetir la prueba focalizada y `npm run typecheck`; corregir únicamente errores introducidos.
-- [ ] Guardar con `git add -A` y `git commit -m "feat: show payment order instruments on budgets"`.
+- [x] Escribir prueba del modelo de filas con OP activa que tiene cheque pendiente y retención confirmada, y OP anulada. La lista debe mostrar importes, vencimientos y estados; solo la activa ofrece acciones. Ejecutar `npx vitest run --project unit src/components/budgets/test/payment-order-instruments.test.ts` y comprobar que falla por función ausente.
+- [x] Pasar `contexto.financeByDocument` al listado y renderizar `PaymentOrderInstruments` para OP. Usar `formatFinancialAmount`, `formatShortDate` y etiquetas en español. Mantener orden estable, cero duplicados y ancho móvil sin desbordes.
+- [x] Repetir la prueba focalizada y `npm run typecheck`; corregir únicamente errores introducidos.
+- [x] Guardar con `git add -A` y `git commit -m "feat: show payment order instruments on budgets"`.
 
 ## Task 2: Acciones por cheque desde el listado
 
