@@ -1,0 +1,29 @@
+ORDEN DE PAGO
+ORDPAG 123456
+16/11/2026
+Fecha de Emisión:
+Tipo y código de concepto Nº Interno Cheque/Doc. Fecha IMPORTE
+0B 51000 4/12/2026 4.702.543,40ECHEQ BBVA 123456
+Aplicación (Codigo Número y Cuota) IMPORTEComprob. Original Cancelación Desc/Rec.Retenciones
+NIF 000001 1 00001-00000001 5.566.000,00 0,00 4.702.543,40863.456,60
+Retenciones Efectuadas
+Comprobante Tipo y Código de Retención IMPORTE
+RTGAN LOCRIRETGAN 11111 Locación de Obras y/o Servicios Resp. Inscriptos 90.656,60
+RTIVA SERVRETIVA 22222 Locación de Obras y Servicios 772.800,00
+
+ORDEN DE PAGO
+ORDPAG 123456
+16/11/2026
+Tipo y código de concepto Nº Interno Cheque/Doc. Fecha IMPORTE
+0B 51000 4/12/2026 4.702.543,40ECHEQ BBVA 123456
+NIF 000001 1 00001-00000001 5.566.000,00 0,00 4.702.543,40863456,60
+Retenciones Efectuadas
+RTGAN LOCRIRETGAN 11111 Locación de Obras y/o Servicios Resp. Inscriptos 90656,60
+RTIVA SERVRETIVA 22222 Locación de Obras y Servicios 772800,00
+
+RETGAN 11111
+Comprobante de Retención de Ganancias
+90656,601 2,004600000,00Locación de Obras y/o Servicios
+RETIVA 22222
+Comprobante de Retención de I.V.A
+772800,001 16,804600000,00Locación de Obras y Servicios

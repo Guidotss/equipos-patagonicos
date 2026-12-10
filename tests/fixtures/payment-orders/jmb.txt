@@ -1,0 +1,17 @@
+JMB SA
+NºOrden de Pago: 0000200018073 Fecha : 01/12/2026
+Tipo Comp. Nro. Comprobante Fecha Vto. Importe
+FAC A0000200001411 26/11/2026 4,101,900.00
+PAGO A CUENTA: 0.00
+TOTAL : 4,101,900.00
+Retenci¾n Impuesto a las Ganancias : 63,320.00
+Retenci¾n ARBA : 0.00
+NETO A ABONAR : 4,038,580.00
+Cheques Documentos
+Nro. Cheque Banco Fecha Importe Fecha Vto Importe
+1941 18/12/2026 1346194.00
+1942 03/01/2027 1346194.00
+1943 18/01/2027 1346192.00
+4038580.00 0.00
+10 BBVA 470 4,038,580.00
+Ing.Brutos: TOTAL ORDEN DE PAGO: 4,101,900.00
