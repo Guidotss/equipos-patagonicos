@@ -12,6 +12,8 @@ La orden activa de la captura ya tiene un cheque pendiente de $4.702.543,40 con 
 
 La sección de órdenes de pago muestra debajo de cada OP una lista compacta por medio: tipo, referencia cuando exista, importe, vencimiento o fecha programada, fecha efectiva y estado. Los medios de una OP anulada se ven como historial sin acciones. Un cheque pendiente ofrece «Acreditar» y «Rechazar» en su propia fila. La acreditación pide la fecha efectiva; el rechazo pide motivo. Las acciones usan la versión financiera cargada en la página y la RPC existente `change_payment_instrument_status`, actualizan la vista al terminar y muestran errores junto a la fila. El vencimiento impreso nunca se interpreta como acreditación.
 
+La referencia visual es `docs/diseno/referencias/21-payment-order-list.png`: en escritorio, datos del documento a la izquierda y medios a la derecha dentro de la misma fila; en móvil, las columnas se apilan. Se conserva el borde fino, la tipografía y la densidad del listado actual. Las acciones aparecen junto al cheque pendiente y el divisor existente separa órdenes, sin tarjetas nuevas dentro de la tarjeta.
+
 ## Lectura asistida
 
 Después de subir un PDF para una OP, un servicio del servidor lee el archivo privado con la sesión staff y extrae texto. Dos analizadores acotados reconocen los formatos reales IEB y JMB. Devuelven número, emisión, importe total, medios y advertencias; los importes se normalizan a centavos exactos. El analizador IEB deduplica sus dos copias y separa el eCheq de las retenciones. El analizador JMB registra cada cheque con su fecha y la retención indicada. Un PDF sin texto o con formato desconocido produce una explicación clara y permite seguir con carga manual.

@@ -14,16 +14,16 @@
 
 ## Task 1: Desglose de pagos en presupuestos
 
-**Files:** modificar `src/app/(app)/presupuestos/[id]/page.tsx`, `src/components/budgets/sections-documents.tsx`; crear `src/components/budgets/payment-order-instruments.tsx` y `src/components/budgets/payment-order-instruments.test.tsx`.
+**Files:** modificar `src/app/(app)/presupuestos/[id]/page.tsx`, `src/components/budgets/sections-documents.tsx`; crear `src/components/budgets/payment-order-instruments.tsx` y `src/components/budgets/test/payment-order-instruments.test.ts` (modelo puro; Vitest solo incluye `src/**/test/*.test.ts`).
 
-- [ ] Escribir prueba de render con OP activa que tiene cheque pendiente y retención confirmada, y OP anulada. La lista debe mostrar importes, vencimientos y estados; solo la activa ofrece acciones. Ejecutar `npx vitest run --project unit src/components/budgets/payment-order-instruments.test.tsx` y comprobar que falla por componente ausente.
+- [ ] Escribir prueba del modelo de filas con OP activa que tiene cheque pendiente y retención confirmada, y OP anulada. La lista debe mostrar importes, vencimientos y estados; solo la activa ofrece acciones. Ejecutar `npx vitest run --project unit src/components/budgets/test/payment-order-instruments.test.ts` y comprobar que falla por función ausente.
 - [ ] Pasar `contexto.financeByDocument` al listado y renderizar `PaymentOrderInstruments` para OP. Usar `formatFinancialAmount`, `formatShortDate` y etiquetas en español. Mantener orden estable, cero duplicados y ancho móvil sin desbordes.
 - [ ] Repetir la prueba focalizada y `npm run typecheck`; corregir únicamente errores introducidos.
 - [ ] Guardar con `git add -A` y `git commit -m "feat: show payment order instruments on budgets"`.
 
 ## Task 2: Acciones por cheque desde el listado
 
-**Files:** modificar `src/components/budgets/payment-order-instruments.tsx`, `src/app/(app)/presupuestos/[id]/page.tsx`; crear `src/components/budgets/payment-order-status.tsx` y su prueba.
+**Files:** modificar `src/components/budgets/payment-order-instruments.tsx`, `src/app/(app)/presupuestos/[id]/page.tsx`; crear `src/components/budgets/payment-order-status.tsx` y `src/components/budgets/test/payment-order-status.test.ts` para helpers de estado y fecha.
 
 - [ ] Probar que un cheque pendiente abre la edición de fecha efectiva y ofrece acreditar/rechazar, mientras uno acreditado o una OP anulada no ofrece esas acciones. La fecha impresa en el PDF solo se usa como vencimiento.
 - [ ] En componente cliente, llamar `changeInstrumentStatus` con `opId`, `instrumentId`, `expectedVersion` obtenido al renderizar, `status`, `settledOn` y `correctionReason`; bloquear doble envío. Mostrar errores por fila, refrescar con `router.refresh()` tras éxito y avisar si la versión quedó obsoleta.
