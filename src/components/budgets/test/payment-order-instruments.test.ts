@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { paymentOrderInstrumentRows } from '../payment-order-instruments'
+import { paymentOrderInstrumentRows } from '../payment-order-instruments-model'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
 
 const check: PaymentInstrument = {
@@ -70,5 +70,14 @@ describe('paymentOrderInstrumentRows', () => {
         canManage: false,
       },
     ])
+  })
+
+  it('uses a masculine confirmation for cash', () => {
+    expect(
+      paymentOrderInstrumentRows(
+        [{ ...withholding, kind: 'cash', status: 'confirmed' }],
+        false,
+      )[0].status,
+    ).toBe('Confirmado')
   })
 })

@@ -191,11 +191,15 @@ export function SectionsDocuments({
                         </div>
                         {tipo === 'orden_pago' ? (
                           <PaymentOrderInstruments
+                            opId={document.id}
+                            financialVersion={document.financial_version}
                             instruments={
                               financeByDocument[document.id]
                                 ?.paymentInstruments ?? []
                             }
-                            orderVoided={Boolean(document.deleted_at)}
+                            orderVoided={
+                              Boolean(document.deleted_at) || anulados
+                            }
                           />
                         ) : null}
                         <div className="flex flex-wrap items-start gap-2">
