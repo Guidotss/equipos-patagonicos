@@ -444,7 +444,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
     .getByRole('link', { name: 'Agregar Orden de pago', exact: true })
     .click()
   await page.getByLabel('Número (opcional)').fill('OP-CHEQUES')
-  await page.getByLabel('Monto de la orden de pago').fill('100')
+  await page.getByLabel('Monto de la orden de pago').fill('140')
   await page.getByLabel('Seleccionar archivos del documento').setInputFiles({
     name: 'cheques.pdf',
     mimeType: 'application/pdf',
@@ -453,18 +453,19 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   await expect(
     page.getByText('Listo para guardar', { exact: true }),
   ).toBeVisible()
-  for (const kind of ['check', 'check', 'withholding']) {
+  for (const kind of ['check', 'check', 'check', 'withholding']) {
     await page.getByLabel('Nuevo medio').selectOption(kind)
     await page.getByRole('button', { name: 'Agregar medio' }).click()
   }
-  for (const [index, value] of ['40', '40', '20'].entries())
+  for (const [index, value] of ['40', '40', '40', '20'].entries())
     await page.getByLabel('Importe', { exact: true }).nth(index).fill(value)
+  await page.getByLabel('Referencia').nth(2).fill('CHEQUE-LISTA')
   await page.getByLabel('Fecha efectiva').fill('2024-06-20')
-  for (const [index, value] of ['40', '40', '20'].entries()) {
+  for (const [index, value] of ['40', '40', '40', '20'].entries()) {
     await page.getByRole('button', { name: 'Agregar destino' }).click()
     await page
       .getByLabel('Medio', { exact: true })
-      .nth(3 + index)
+      .nth(4 + index)
       .selectOption({ index })
     await page
       .getByLabel('Trabajo', { exact: true })
@@ -472,11 +473,57 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
       .selectOption(budgetId)
     await page
       .getByLabel('Importe', { exact: true })
-      .nth(3 + index)
+      .nth(4 + index)
       .fill(value)
   }
   await page.getByRole('button', { name: 'Guardar documento' }).click()
   await expect(page).toHaveURL(new RegExp(`/presupuestos/${budgetId}$`))
+  const paymentOnBudget = page
+    .locator('[data-documento]')
+    .filter({ hasText: 'OP-CHEQUES' })
+  const budgetInstruments = paymentOnBudget.locator('[data-payment-instrument]')
+  const listCheck = budgetInstruments.filter({ hasText: 'CHEQUE-LISTA' })
+  const withholdingOnBudget = budgetInstruments.filter({ hasText: 'Retención' })
+  await expect(budgetInstruments).toHaveCount(4)
+  await expect(
+    listCheck.getByRole('button', { name: 'Acreditar' }),
+  ).toBeVisible()
+  await expect(
+    withholdingOnBudget.getByRole('button', { name: 'Acreditar' }),
+  ).toHaveCount(0)
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true)
+  const staleBudgetPage = await page.context().newPage()
+  await staleBudgetPage.setViewportSize({ width: 390, height: 844 })
+  await staleBudgetPage.goto(page.url())
+  await listCheck.getByRole('button', { name: 'Acreditar' }).click()
+  await listCheck.getByLabel('Fecha efectiva de cobro').fill('2024-06-20')
+  await listCheck
+    .getByRole('button', { name: 'Confirmar acreditación' })
+    .click()
+  await expect(listCheck).toContainText('Acreditado')
+  await expect(
+    listCheck.getByRole('button', { name: 'Acreditar' }),
+  ).toHaveCount(0)
+  const staleInstrument = staleBudgetPage
+    .locator('[data-documento]')
+    .filter({ hasText: 'OP-CHEQUES' })
+    .locator('[data-payment-instrument]')
+    .filter({ hasText: 'Cheque' })
+    .filter({ hasNotText: 'CHEQUE-LISTA' })
+    .first()
+  await staleInstrument.getByRole('button', { name: 'Acreditar' }).click()
+  await staleInstrument.getByLabel('Fecha efectiva de cobro').fill('2024-06-20')
+  await staleInstrument
+    .getByRole('button', { name: 'Confirmar acreditación' })
+    .click()
+  await expect(staleInstrument.getByRole('alert')).toContainText(
+    'Actualizá la página',
+  )
+  await staleBudgetPage.close()
   await page
     .locator('[data-documento]')
     .filter({ hasText: 'OP-CHEQUES' })
@@ -506,7 +553,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
     .getByLabel('Estado')
     .getAttribute('id')
   const secondId = await checkRows
-    .last()
+    .nth(1)
     .getByLabel('Estado')
     .getAttribute('id')
   const first = page
@@ -571,6 +618,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   )
   expect(record).toEqual([
     { status: 'cleared', amount: '40.00' },
+    { status: 'cleared', amount: '40.00' },
     { status: 'confirmed', amount: '20.00' },
     { status: 'rejected', amount: '40.00' },
   ])
@@ -588,6 +636,11 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   await payment.getByRole('button', { name: 'Anular', exact: true }).click()
   await payment.getByLabel('Motivo').fill('Corrección del comprobante')
   await payment.getByRole('button', { name: 'Confirmar anulación' }).click()
+  await expect(payment.locator('[data-payment-instrument]')).toHaveCount(4)
+  await expect(payment.getByRole('button', { name: 'Acreditar' })).toHaveCount(
+    0,
+  )
+  await expect(payment.getByRole('button', { name: 'Rechazar' })).toHaveCount(0)
   await payment.getByRole('button', { name: 'Restaurar', exact: true }).click()
   await payment.getByLabel('Motivo').fill('Comprobante verificado')
   await payment.getByRole('button', { name: 'Confirmar restauración' }).click()
