@@ -25,9 +25,9 @@
 
 **Files:** modificar `src/components/budgets/payment-order-instruments.tsx`, `src/app/(app)/presupuestos/[id]/page.tsx`; crear `src/components/budgets/payment-order-status.tsx` y `src/components/budgets/test/payment-order-status.test.ts` para helpers de estado y fecha.
 
-- [ ] Probar que un cheque pendiente abre la edición de fecha efectiva y ofrece acreditar/rechazar, mientras uno acreditado o una OP anulada no ofrece esas acciones. La fecha impresa en el PDF solo se usa como vencimiento.
-- [ ] En componente cliente, llamar `changeInstrumentStatus` con `opId`, `instrumentId`, `expectedVersion` obtenido al renderizar, `status`, `settledOn` y `correctionReason`; bloquear doble envío. Mostrar errores por fila, refrescar con `router.refresh()` tras éxito y avisar si la versión quedó obsoleta.
-- [ ] Verificar unidad, `npm run typecheck` y el E2E financiero focalizado; guardar commit `feat: settle checks from budget details`.
+- [x] Probar que un cheque pendiente abre la edición de fecha efectiva y ofrece acreditar/rechazar, mientras uno acreditado o una OP anulada no ofrece esas acciones. La fecha impresa en el PDF solo se usa como vencimiento.
+- [x] En componente cliente, llamar `changeInstrumentStatus` con `opId`, `instrumentId`, `expectedVersion` obtenido al renderizar, `status`, `settledOn` y `correctionReason`; bloquear doble envío. Mostrar errores por fila, refrescar con `router.refresh()` tras éxito y avisar si la versión quedó obsoleta.
+- [x] Verificar unidad, `npm run typecheck` y el E2E financiero focalizado; guardar commit `feat: settle checks from budget details`.
 
 ## Task 3: Analizadores puros de texto
 
@@ -37,12 +37,20 @@
 - [x] Implementar `extractPaymentOrder(text): PaymentOrderProposal | null`. Separar identificación de formato, lectura de filas y conciliación. Deduplicar la copia interna de IEB por identidad de cheque y retención, sin colapsar instrumentos distintos del mismo importe.
 - [x] Ejecutar `npx vitest run --project unit src/lib/documents/test/payment-order-extraction.test.ts` y `npm run typecheck`; guardar commit `feat: parse supported payment order text`.
 
-## Task 4: Leer PDF privado y proponer datos en el formulario
+## Task 4a: Leer PDF privado con sesión staff
 
-**Files:** modificar `src/app/(app)/documentos/actions.ts`, `src/components/documents/document-attachments-section.tsx`, `src/components/documents/document-form.tsx`, `src/components/documents/use-document-form.ts`, `src/components/documents/use-document-finance.ts`; crear `src/lib/documents/payment-order-pdf.ts` y `src/components/documents/payment-order-proposal.tsx`.
+**Files:** modificar `src/app/(app)/documentos/actions.ts`; crear `src/lib/documents/payment-order-pdf.ts` y `src/lib/documents/test/payment-order-pdf.test.ts`.
 
 - [ ] Probar acción staff de lectura: validar UUID de cliente y ruta Storage dentro de su carpeta, PDF de hasta 10 MB y límite de páginas; rechazar formato desconocido con mensaje de carga manual. Descargar con cliente de sesión, usar `getDocumentProxy(new Uint8Array(buffer))` y `extractText(pdf, { mergePages: true })`, y pasar texto al analizador puro.
+- [ ] La acción `previewPaymentOrder` recibe solo `clientId` y `path`, ejecuta `requireStaff` antes de descargar, valida pertenencia de la ruta y devuelve `Result<PaymentOrderProposal>` sin texto crudo ni URL firmada. Probar que entradas inválidas no acceden a Storage.
+- [ ] Verificar unidad, tipado y build; guardar commit `feat: read private payment order PDF for preview`.
+
+## Task 4b: Propuesta revisable en el formulario
+
+**Files:** modificar `src/components/documents/document-attachments-section.tsx`, `src/components/documents/document-form.tsx`, `src/components/documents/use-document-form.ts`, `src/components/documents/use-document-finance.ts`; crear `src/components/documents/payment-order-proposal.tsx` y pruebas de modelo en `src/components/documents/test/*.test.ts`.
+
 - [ ] Tras `onChangeFiles`, solicitar propuesta para un único PDF nuevo de OP, con control de respuesta obsoleta. Mostrar número, emisión, total, medios, suma y advertencias. «Aplicar datos» copia a `values` y `finance.snapshot` solo al confirmar; si hay medios existentes, pedir revisión explícita y conservarlos por defecto. Nunca crear instrumento acreditado a partir de la fecha impresa.
+- [ ] Los datos propuestos de retenciones conservan fecha efectiva vacía: la vista avisa que el personal debe completarla en «Medios de pago» antes de guardar. El destino trabajo/factura se selecciona en «Aplicación del cobro» existente.
 - [ ] Probar aplicación de propuesta, formato desconocido, error de red, archivo quitado y suma distinta; verificar `npm run check`, `npm run build`, E2E financiero y vistas 390/1200 px. Guardar commit `feat: propose payment details from uploaded PDF`.
 
 ## Task 5: Revisión final
