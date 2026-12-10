@@ -116,6 +116,55 @@ describe('extractPaymentOrder', () => {
     ])
   })
 
+  it('advierte sobre datos contradictorios de la copia IEB sin contarla dos veces', () => {
+    const text = fixture('ieb.txt')
+      .replace(
+        '0B 51000 4/12/2026 4.702.543,40ECHEQ BBVA 123456\nNIF',
+        '0B 51000 5/12/2026 4.702.543,41ECHEQ BBVA 123456\nNIF',
+      )
+      .replace(
+        'RTGAN LOCRIRETGAN 11111 Locación de Obras y/o Servicios Resp. Inscriptos 90656,60',
+        'RTGAN LOCRIRETGAN 11111 Locación de Obras y/o Servicios Resp. Inscriptos 90656,61',
+      )
+    const proposal = extractPaymentOrder(text)
+
+    expect(proposal?.instruments).toHaveLength(3)
+    expect(proposal?.instruments[0]).toMatchObject({
+      amount: '4702543.40',
+      dueOn: '2026-12-04',
+    })
+    expect(proposal?.instruments[1].amount).toBe('90656.60')
+    expect(proposal?.warnings).toContain(
+      'La copia de la orden contiene datos diferentes para el cheque 123456.',
+    )
+    expect(proposal?.warnings).toContain(
+      'La copia de la orden contiene datos diferentes para la retención RETGAN 11111.',
+    )
+    expect(proposal?.warnings).not.toContain(
+      'La suma de los medios de pago difiere del total de la orden.',
+    )
+  })
+
+  it('conserva cheques IEB distintos aunque tengan el mismo importe', () => {
+    const text = fixture('ieb.txt')
+      .replaceAll('4.702.543,40ECHEQ', '2.351.271,70ECHEQ')
+      .replace(
+        '0B 51000 4/12/2026 2.351.271,70ECHEQ BBVA 123456\nNIF',
+        '0B 51000 4/12/2026 2.351.271,70ECHEQ BBVA 123456\n0B 51000 4/12/2026 2.351.271,70ECHEQ BBVA 654321\nNIF',
+      )
+    const proposal = extractPaymentOrder(text)
+
+    expect(
+      proposal?.instruments.filter((item) => item.kind === 'check'),
+    ).toMatchObject([
+      { amount: '2351271.70', reference: '123456' },
+      { amount: '2351271.70', reference: '654321' },
+    ])
+    expect(proposal?.warnings).not.toContain(
+      'La suma de los medios de pago difiere del total de la orden.',
+    )
+  })
+
   it('advierte cuando el total no coincide con la suma exacta', () => {
     const proposal = extractPaymentOrder(
       fixture('jmb.txt').replace(

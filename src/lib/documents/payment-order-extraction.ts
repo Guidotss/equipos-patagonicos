@@ -62,6 +62,30 @@ function makeInstrument(
   }
 }
 
+function addIebInstrument(
+  instruments: ProposedPaymentInstrument[],
+  seen: Map<string, ProposedPaymentInstrument>,
+  warnings: string[],
+  instrument: ProposedPaymentInstrument,
+): void {
+  const key = `${instrument.kind}:${instrument.reference}`
+  const previous = seen.get(key)
+  if (previous) {
+    if (
+      previous.amount !== instrument.amount ||
+      previous.dueOn !== instrument.dueOn ||
+      previous.bank !== instrument.bank
+    ) {
+      const label = instrument.kind === 'check' ? 'el cheque' : 'la retención'
+      const warning = `La copia de la orden contiene datos diferentes para ${label} ${instrument.reference}.`
+      if (!warnings.includes(warning)) warnings.push(warning)
+    }
+    return
+  }
+  seen.set(key, instrument)
+  instruments.push(instrument)
+}
+
 function parseIeb(text: string): PaymentOrderProposal | null {
   const header = /\bORDPAG\s+(\d+)\s*\n\s*(\d{1,2}\/\d{1,2}\/\d{4})/.exec(text)
   if (!header) return null
@@ -74,7 +98,8 @@ function parseIeb(text: string): PaymentOrderProposal | null {
   if (!total) return null
 
   const instruments: ProposedPaymentInstrument[] = []
-  const seen = new Set<string>()
+  const seen = new Map<string, ProposedPaymentInstrument>()
+  const warnings: string[] = []
   const checkPattern = new RegExp(
     String.raw`^0B\s+\d+\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+(${ARGENTINE_AMOUNT})\s*ECHEQ\s+(\S+)\s+(\S+)`,
     'gm',
@@ -85,10 +110,12 @@ function parseIeb(text: string): PaymentOrderProposal | null {
     if (!dueOn || !amount) continue
     const bank = match[3]
     const reference = match[4]
-    const key = `check:${reference}:${bank}:${dueOn}:${amount}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    instruments.push(makeInstrument('check', amount, reference, dueOn, bank))
+    addIebInstrument(
+      instruments,
+      seen,
+      warnings,
+      makeInstrument('check', amount, reference, dueOn, bank),
+    )
   }
 
   const retentionPattern = new RegExp(
@@ -99,10 +126,12 @@ function parseIeb(text: string): PaymentOrderProposal | null {
     const amount = parsePrintedAmount(match[3], 'ieb')
     if (!amount || parseDecimalCents(amount) === BigInt(0)) continue
     const reference = `RET${match[1]} ${match[2]}`
-    const key = `withholding:${reference}:${amount}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    instruments.push(makeInstrument('withholding', amount, reference))
+    addIebInstrument(
+      instruments,
+      seen,
+      warnings,
+      makeInstrument('withholding', amount, reference),
+    )
   }
 
   return reconcile({
@@ -111,7 +140,7 @@ function parseIeb(text: string): PaymentOrderProposal | null {
     issuedOn: parsePrintedDate(header[2]),
     total,
     instruments,
-    warnings: [],
+    warnings,
   })
 }
 
