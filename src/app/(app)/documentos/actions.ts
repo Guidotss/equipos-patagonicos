@@ -9,6 +9,11 @@ import { contextoDocument } from '@/lib/documents/queries'
 import { schemaSaveDocument } from '@/lib/documents/screens'
 import { ErrorDocument, prepareUpload } from '@/lib/documents/service'
 import { saveDocumentRecord } from '@/lib/documents/save'
+import {
+  isPaymentOrderPdfPath,
+  readPaymentOrderPdf,
+} from '@/lib/documents/payment-order-pdf'
+import type { PaymentOrderProposal } from '@/lib/documents/payment-order-extraction'
 import { errorsByPath, databaseErrorMessage } from '@/lib/forms'
 import type { Result } from '@/lib/result'
 import {
@@ -77,6 +82,31 @@ export async function prepareFile(
       ok: true,
       datos: await prepareUpload(await createClient(), validado.data),
     }
+  } catch (error) {
+    return fallo(error)
+  }
+}
+
+export async function previewPaymentOrder(
+  input: unknown,
+): Promise<Result<PaymentOrderProposal>> {
+  await requireStaff()
+  const parsed = z
+    .object({ clientId: z.uuid(), path: z.string() })
+    .safeParse(input)
+  if (
+    !parsed.success ||
+    !isPaymentOrderPdfPath(parsed.data.clientId, parsed.data.path)
+  )
+    return { ok: false, message: 'Ruta del PDF inválida para este cliente.' }
+
+  try {
+    const proposal = await readPaymentOrderPdf(
+      await createClient(),
+      parsed.data.clientId,
+      parsed.data.path,
+    )
+    return { ok: true, datos: proposal }
   } catch (error) {
     return fallo(error)
   }
