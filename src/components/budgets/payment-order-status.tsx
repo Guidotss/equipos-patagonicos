@@ -36,11 +36,18 @@ export function PaymentOrderStatus({
   const clearingButton = useRef<HTMLButtonElement>(null)
   const rejectingButton = useRef<HTMLButtonElement>(null)
   const trigger = useRef<Change | null>(null)
+  const errorId = `payment-status-error-${instrumentId}`
 
   useLayoutEffect(() => {
     if (change === 'cleared') dateInput.current?.focus()
     if (change === 'rejected') reasonInput.current?.focus()
   }, [change])
+
+  useLayoutEffect(() => {
+    if (!error || pending) return
+    if (change === 'cleared') dateInput.current?.focus()
+    if (change === 'rejected') reasonInput.current?.focus()
+  }, [change, error, pending])
 
   function open(next: Change) {
     trigger.current = next
@@ -150,6 +157,7 @@ export function PaymentOrderStatus({
                 max={todayArgentina()}
                 required
                 aria-invalid={Boolean(error)}
+                aria-describedby={error ? errorId : undefined}
                 onChange={(event) => {
                   setEffectiveDate(event.target.value)
                   setError('')
@@ -165,6 +173,7 @@ export function PaymentOrderStatus({
                 maxLength={2000}
                 required
                 aria-invalid={Boolean(error)}
+                aria-describedby={error ? errorId : undefined}
                 onChange={(event) => {
                   setReason(event.target.value)
                   setError('')
@@ -185,7 +194,7 @@ export function PaymentOrderStatus({
         </div>
       ) : null}
       {error ? (
-        <p role="alert" className="basis-full text-destructive">
+        <p id={errorId} role="alert" className="basis-full text-destructive">
           {error}
         </p>
       ) : null}
