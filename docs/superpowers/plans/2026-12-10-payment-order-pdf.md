@@ -33,9 +33,9 @@
 
 **Files:** crear `src/lib/documents/payment-order-extraction.ts`, `src/lib/documents/test/payment-order-extraction.test.ts`, `tests/fixtures/payment-orders/ieb.txt` y `tests/fixtures/payment-orders/jmb.txt` con texto sintético que conserve la estructura de las muestras sin datos privados.
 
-- [ ] Escribir pruebas rojas para IEB (copia repetida, eCheq, dos retenciones y total), JMB (tres cheques de fechas distintas y retención), número argentino/inglés y documento no reconocido. La suma se hace en centavos enteros con `parseDecimalCents` y serialización decimal; ninguna fecha de vencimiento genera acreditación.
-- [ ] Implementar `extractPaymentOrder(text): PaymentOrderProposal | null`. Separar identificación de formato, lectura de filas y conciliación. Deduplicar la copia interna de IEB por identidad de cheque y retención, sin colapsar instrumentos distintos del mismo importe.
-- [ ] Ejecutar `npx vitest run --project unit src/lib/documents/test/payment-order-extraction.test.ts` y `npm run typecheck`; guardar commit `feat: parse supported payment order text`.
+- [x] Escribir pruebas rojas para IEB (copia repetida, eCheq, dos retenciones y total), JMB (tres cheques de fechas distintas y retención), número argentino/inglés y documento no reconocido. La suma se hace en centavos enteros con `parseDecimalCents` y serialización decimal; ninguna fecha de vencimiento genera acreditación.
+- [x] Implementar `extractPaymentOrder(text): PaymentOrderProposal | null`. Separar identificación de formato, lectura de filas y conciliación. Deduplicar la copia interna de IEB por identidad de cheque y retención, sin colapsar instrumentos distintos del mismo importe.
+- [x] Ejecutar `npx vitest run --project unit src/lib/documents/test/payment-order-extraction.test.ts` y `npm run typecheck`; guardar commit `feat: parse supported payment order text`.
 
 ## Task 4: Leer PDF privado y proponer datos en el formulario
 
