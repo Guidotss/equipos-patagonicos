@@ -69,13 +69,18 @@ export function useDocumentForm(props: DocumentFormProps) {
   const [deliveryNotes, setDeliveryNotes] = useState(originalDeliveryNotes)
   const [newFiles, setNewFiles] = useState<UploadedFile[]>([])
   const [paymentOrderProposal, setPaymentOrderProposal] = useState<PaymentOrderProposal | null>(null)
+  const [paymentOrderPreviewKey, setPaymentOrderPreviewKey] = useState('')
   const [paymentOrderPreviewError, setPaymentOrderPreviewError] = useState('')
   const [paymentOrderPreviewing, setPaymentOrderPreviewing] = useState(false)
   const [paymentOrderBackup, setPaymentOrderBackup] = useState<{
     instruments: PaymentInstrument[]
     allocations: typeof finance.snapshot.paymentAllocations
+    values: DocumentFormValues
   } | null>(null)
   const proposalRequest = useRef(0)
+  const currentFiles = useRef<UploadedFile[]>([])
+  const currentType = useRef(values.tipo)
+  const currentClientId = useRef(clientId)
   const [uploading, setUploading] = useState(false)
   const [remove, setRemovedFileIds] = useState<string[]>([])
   const [message, setMessage] = useState('')
@@ -144,22 +149,30 @@ export function useDocumentForm(props: DocumentFormProps) {
   const onChangeFiles = useCallback(
     (files: UploadedFile[], pendingList: boolean) => {
       setNewFiles(files)
+      currentFiles.current = files
       setUploading(pendingList)
       const request = ++proposalRequest.current
       setPaymentOrderProposal(null)
       setPaymentOrderPreviewError('')
       const pdfs = files.filter((file) => file.nombre_original.toLowerCase().endsWith('.pdf'))
+      setPaymentOrderPreviewKey(pdfs.length === 1 && files.length === 1 ? pdfs[0].path : '')
       if (values.tipo !== 'orden_pago' || pdfs.length !== 1 || files.length !== 1 || pendingList || !clientId) {
         setPaymentOrderPreviewing(false)
         return
       }
       setPaymentOrderPreviewing(true)
       void previewPaymentOrder({ clientId, path: pdfs[0].path }).then((result) => {
-        if (request !== proposalRequest.current) return
+        if (
+          request !== proposalRequest.current ||
+          currentType.current !== 'orden_pago' ||
+          currentClientId.current !== clientId ||
+          currentFiles.current.length !== 1 ||
+          currentFiles.current[0]?.path !== pdfs[0].path
+        ) return
         if (result.ok) setPaymentOrderProposal(result.datos)
         else setPaymentOrderPreviewError(result.message)
       }).catch(() => {
-        if (request === proposalRequest.current) setPaymentOrderPreviewError('No se pudo leer el PDF. Podés cargar los datos manualmente.')
+        if (request === proposalRequest.current && currentType.current === 'orden_pago' && currentClientId.current === clientId && currentFiles.current[0]?.path === pdfs[0].path) setPaymentOrderPreviewError('No se pudo leer el PDF. Podés cargar los datos manualmente.')
       }).finally(() => {
         if (request === proposalRequest.current) setPaymentOrderPreviewing(false)
       })
@@ -183,7 +196,16 @@ export function useDocumentForm(props: DocumentFormProps) {
     })
   }
   function changeField(field: keyof DocumentFormValues, value: string) {
-    if (field === 'tipo') setRequestedInvoiceId('')
+    if (field === 'tipo' && value !== values.tipo) {
+      currentType.current = value
+      setRequestedInvoiceId('')
+      proposalRequest.current += 1
+      setPaymentOrderProposal(null)
+      setPaymentOrderPreviewError('')
+      setPaymentOrderPreviewing(false)
+      setPaymentOrderPreviewKey('')
+      if (value !== 'orden_pago') currentFiles.current = []
+    }
     setValues((previous) => ({ ...previous, [field]: value }))
   }
   function applyPaymentOrder(dates: Record<number, string>, replace: boolean) {
@@ -197,6 +219,7 @@ export function useDocumentForm(props: DocumentFormProps) {
       setPaymentOrderBackup({
         instruments: finance.snapshot.paymentInstruments,
         allocations: finance.snapshot.paymentAllocations,
+        values,
       })
       finance.updateAllocations([])
     }
@@ -213,6 +236,7 @@ export function useDocumentForm(props: DocumentFormProps) {
     if (!paymentOrderBackup) return
     finance.updateInstruments(paymentOrderBackup.instruments)
     finance.updateAllocations(paymentOrderBackup.allocations)
+    setValues(paymentOrderBackup.values)
     setPaymentOrderBackup(null)
   }
 
@@ -229,6 +253,13 @@ export function useDocumentForm(props: DocumentFormProps) {
       return
     }
     if (option.cliente_id !== clientId) {
+      currentClientId.current = option.cliente_id
+      proposalRequest.current += 1
+      currentFiles.current = []
+      setPaymentOrderProposal(null)
+      setPaymentOrderPreviewError('')
+      setPaymentOrderPreviewing(false)
+      setPaymentOrderPreviewKey('')
       setClientId(option.cliente_id)
       setDeliveryNotes([])
       setRequestedInvoiceId('')
@@ -455,6 +486,7 @@ export function useDocumentForm(props: DocumentFormProps) {
     paymentOrderProposal,
     paymentOrderPreviewError,
     paymentOrderPreviewing,
+    paymentOrderPreviewKey,
     paymentOrderBackup: Boolean(paymentOrderBackup),
     restorePaymentOrderBackup,
     applyPaymentOrder,

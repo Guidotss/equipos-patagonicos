@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyPaymentOrderProposal, validateProposalDates } from '../payment-order-proposal-model'
+import { applyPaymentOrderProposal, proposalInstrumentTotal, validateProposalDates } from '../payment-order-proposal-model'
 import type { PaymentOrderProposal } from '@/lib/documents/payment-order-extraction'
 
 const proposal: PaymentOrderProposal = {
@@ -25,5 +25,8 @@ describe('payment order proposal model', () => {
   })
   it('blocks applying instruments that do not reconcile with the order total', () => {
     expect(applyPaymentOrderProposal({ ...proposal, total: '21.00' }, { 1: '2026-12-08' }, [], false, () => 'fresh')).toBeNull()
+  })
+  it('calculates the exact sum of proposed instruments in cents', () => {
+    expect(proposalInstrumentTotal(proposal)).toBe('20.00')
   })
 })

@@ -60,6 +60,7 @@ export function DocumentForm(props: DocumentFormProps) {
     paymentOrderProposal,
     paymentOrderPreviewError,
     paymentOrderPreviewing,
+    paymentOrderPreviewKey,
     paymentOrderBackup,
     restorePaymentOrderBackup,
     applyPaymentOrder,
@@ -121,13 +122,12 @@ export function DocumentForm(props: DocumentFormProps) {
           />
           {values.tipo === 'orden_pago' && (paymentOrderProposal || paymentOrderPreviewError || paymentOrderPreviewing) ? (
             <PaymentOrderProposalView
+              key={paymentOrderPreviewKey}
               proposal={paymentOrderProposal}
               error={paymentOrderPreviewError}
               busy={paymentOrderPreviewing}
               existingCount={finance.snapshot.paymentInstruments.length}
               onApply={applyPaymentOrder}
-              backupAvailable={paymentOrderBackup}
-              onRestore={restorePaymentOrderBackup}
               reason={finance.reason}
             />
           ) : null}

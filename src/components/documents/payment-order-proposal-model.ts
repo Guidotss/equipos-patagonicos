@@ -16,6 +16,13 @@ export function validateProposalDates(
   return null
 }
 
+export function proposalInstrumentTotal(proposal: PaymentOrderProposal): string {
+  const total = sumCents(
+    proposal.instruments.map((instrument) => parseDecimalCents(instrument.amount) ?? BigInt(0)),
+  )
+  return `${total / BigInt(100)}.${String(total % BigInt(100)).padStart(2, '0')}`
+}
+
 export function applyPaymentOrderProposal(
   proposal: PaymentOrderProposal,
   dates: Record<number, string>,
