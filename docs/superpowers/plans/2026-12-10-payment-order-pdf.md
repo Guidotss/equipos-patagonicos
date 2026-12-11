@@ -41,20 +41,20 @@
 
 **Files:** modificar `src/app/(app)/documentos/actions.ts`; crear `src/lib/documents/payment-order-pdf.ts` y `src/lib/documents/test/payment-order-pdf.test.ts`.
 
-- [ ] Probar acción staff de lectura: validar UUID de cliente y ruta Storage dentro de su carpeta, PDF de hasta 10 MB y límite de páginas; rechazar formato desconocido con mensaje de carga manual. Descargar con cliente de sesión, usar `getDocumentProxy(new Uint8Array(buffer))` y `extractText(pdf, { mergePages: true })`, y pasar texto al analizador puro.
-- [ ] La acción `previewPaymentOrder` recibe solo `clientId` y `path`, ejecuta `requireStaff` antes de descargar, valida pertenencia de la ruta y devuelve `Result<PaymentOrderProposal>` sin texto crudo ni URL firmada. Probar que entradas inválidas no acceden a Storage.
-- [ ] Verificar unidad, tipado y build; guardar commit `feat: read private payment order PDF for preview`.
+- [x] Probar acción staff de lectura: validar UUID de cliente y ruta Storage dentro de su carpeta, PDF de hasta 10 MB y máximo 8 páginas; verificar firma PDF, rechazar formato desconocido con mensaje de carga manual. Descargar con cliente de sesión, usar `getDocumentProxy(new Uint8Array(buffer))`, extraer páginas en serie con límite de 100.000 caracteres y pasar texto al analizador puro. Liberar el proxy en todos los resultados.
+- [x] La acción `previewPaymentOrder` recibe solo `clientId` y `path`, ejecuta `requireStaff` antes de descargar, valida pertenencia de la ruta y devuelve `Result<PaymentOrderProposal>` sin texto crudo ni URL firmada. Entradas inválidas no acceden a Storage.
+- [x] Verificar 11 pruebas focalizadas, tipado y build. El build pasó al introducir el servicio; tras mover `unpdf` a dependencia de producción, la verificación final del build quedó bloqueada por Turbopack al abrir proceso/puerto en el entorno y por DNS de Google Fonts en el fallback Webpack. Commit `feat: read private payment order PDF for preview` y hardening `fix: bound and release payment PDF parsing`.
 
 ## Task 4b: Propuesta revisable en el formulario
 
 **Files:** modificar `src/components/documents/document-attachments-section.tsx`, `src/components/documents/document-form.tsx`, `src/components/documents/use-document-form.ts`, `src/components/documents/use-document-finance.ts`; crear `src/components/documents/payment-order-proposal.tsx` y pruebas de modelo en `src/components/documents/test/*.test.ts`.
 
-- [ ] Tras `onChangeFiles`, solicitar propuesta para un único PDF nuevo de OP, con control de respuesta obsoleta. Mostrar número, emisión, total, medios, suma y advertencias. «Aplicar datos» copia a `values` y `finance.snapshot` solo al confirmar; si hay medios existentes, pedir revisión explícita y conservarlos por defecto. Nunca crear instrumento acreditado a partir de la fecha impresa.
-- [ ] Los datos propuestos de retenciones conservan fecha efectiva vacía: la vista avisa que el personal debe completarla en «Medios de pago» antes de guardar. El destino trabajo/factura se selecciona en «Aplicación del cobro» existente.
-- [ ] Probar aplicación de propuesta, formato desconocido, error de red, archivo quitado y suma distinta; verificar `npm run check`, `npm run build`, E2E financiero y vistas 390/1200 px. Guardar commit `feat: propose payment details from uploaded PDF`.
+- [x] Tras `onChangeFiles`, solicitar propuesta para un único PDF nuevo de OP, con invalidación de respuestas al quitar el archivo, cambiar de cliente o tipo. Mostrar número, emisión, total, suma de medios, importes, fechas y advertencias. «Aplicar datos» copia a `values` y `finance.snapshot` solo al confirmar; si hay medios existentes, pedir confirmación y motivo, mantener respaldo restaurable incluyendo campos del documento. Nunca crear cheque acreditado a partir del vencimiento.
+- [x] Los datos propuestos de retenciones conservan fecha efectiva vacía; la persona debe ingresar una fecha efectiva válida antes de aplicar. El destino trabajo/factura se selecciona en «Aplicación del cobro» existente.
+- [x] Probar aplicación, retenciones sin fecha, reemplazo, suma distinta y cheque pendiente. `npm run check` pasó en el estado final: lint, typecheck, 717 unitarias, 20 históricas, 1 test de funciones DB y 106 definiciones SQL. Build: limitación de entorno descrita en Task 4a. No se añadió E2E para el formulario de previsualización; el E2E de acciones de cheque pasó 1/1 en runner descartable. Commit `feat: propose payment details from uploaded PDF` y correcciones `fix: reset and reconcile payment order proposals`.
 
 ## Task 5: Revisión final
 
-- [ ] Ejecutar `git diff --check`, `npm run check` y pruebas focalizadas del circuito de documentos/presupuestos. Revisar accesibilidad de controles y foco tras acciones.
-- [ ] Inspeccionar que las dos muestras reales producen las propuestas esperadas, sin persistir ni copiar los PDFs privados al repositorio.
-- [ ] Documentar límites de formatos y cierre en `docs/plans/2026-12-10-payment-order-pdf-design.md`; guardar commit final si hay cambios.
+- [x] Ejecutar `git diff --check`, `npm run check` y pruebas focalizadas del circuito de documentos/presupuestos. Revisar accesibilidad, invalidación de respuesta, suma, fechas, reposición y foco tras acciones.
+- [x] Inspeccionar que las dos muestras reales producen las propuestas esperadas: IEB 3 medios / $5.566.000 y JMB 4 medios / $4.101.900. Sin escrituras en producción ni PDFs privados en el repositorio.
+- [x] Registrar límites, verificación y cierre en `docs/plans/2026-12-10-payment-order-pdf-design.md`.

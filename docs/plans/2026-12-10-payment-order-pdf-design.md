@@ -23,3 +23,9 @@ La propuesta aparece como vista previa editable en el formulario. Se aplica solo
 ## Límites y verificación
 
 La extracción se limita a texto seleccionable de los dos formatos comprobados. No se infieren fechas de cobro, fondos acreditados ni destinos a partir de una fecha impresa. El archivo permanece en Storage privado. Las pruebas usan muestras anonimizadas de texto y cubren duplicados, formatos de importes, fechas, totales, fallo de lectura, OP anuladas y cambios de estado con versión desactualizada. La vista se verifica en escritorio y móvil, y el circuito financiero existente conserva sus pruebas.
+
+## Cierre de implementación
+
+Se implementó la vista de medios en el presupuesto, la acreditación/rechazo de cheques desde su fila y la propuesta de importes y fechas al subir un PDF nuevo. Las propuestas solo se aplican tras confirmación; cheques quedan pendientes y cada retención requiere fecha efectiva. Los reemplazos financieros piden motivo y cuentan con restauración completa de medios, destinos y cabecera. La lectura se limita a 10 MB, 8 páginas y 100.000 caracteres, procesa páginas en serie y libera los recursos del PDF. `unpdf` está en dependencias de producción.
+
+Verificación final: `npm run check` verde (717 unitarias, 20 históricas, 1 prueba de funciones DB, 106 definiciones SQL); pruebas E2E de acreditación/rechazo en el presupuesto 1/1; parser probado contra las dos órdenes reales, además de fixtures sintéticos. El build pasó tras integrar el lector; el build de cierre después de mover `unpdf` a dependencia de producción no pudo repetirse en este entorno: Turbopack chocó con la restricción de proceso/puerto y el fallback Webpack no resolvió `fonts.googleapis.com`. No se agregaron PDFs reales al repo y no se escribieron datos en producción. La vista previa de extracción no tiene un E2E de navegador dedicado.
