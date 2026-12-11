@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import { announceNavigation, onNavigationStart } from './navigation-event'
 
 export function NavigationFeedback({
   children,
@@ -20,6 +21,10 @@ export function NavigationFeedback({
   }, [pathname])
 
   useEffect(() => {
+    return onNavigationStart(() => setPendingFrom(window.location.pathname))
+  }, [])
+
+  useEffect(() => {
     function handleClick(event: MouseEvent) {
       if (
         event.button !== 0 ||
@@ -36,15 +41,7 @@ export function NavigationFeedback({
         return
       if (link.target && link.target !== '_self') return
 
-      const destination = new URL(link.href)
-      const current = new URL(window.location.href)
-      if (
-        destination.origin !== current.origin ||
-        destination.pathname === current.pathname
-      )
-        return
-
-      setPendingFrom(current.pathname)
+      announceNavigation(link.href)
     }
 
     document.addEventListener('click', handleClick)

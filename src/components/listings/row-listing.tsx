@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { announceNavigation } from '@/components/app-shell/navigation-event'
 import { TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
@@ -44,6 +45,7 @@ export function RowListing({
         )
           return
         if (window.getSelection()?.toString()) return
+        announceNavigation(href)
         router.push(href)
       }}
     />
