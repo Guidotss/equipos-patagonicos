@@ -16,6 +16,8 @@ type FinancialSummaryProps = {
   advances: string
   pendingChecks: string
   balance: string | null
+  unallocatedPaymentAmount: string
+  paymentOnlyUnresolved: boolean
   documents: Document[]
   historicalAdvances?: HistoricalAdvance[]
 }
@@ -28,6 +30,8 @@ export function FinancialSummary({
   advances,
   pendingChecks,
   balance,
+  unallocatedPaymentAmount,
+  paymentOnlyUnresolved,
   documents,
   historicalAdvances = [],
 }: FinancialSummaryProps) {
@@ -63,7 +67,9 @@ export function FinancialSummary({
             data-testid="saldo-presupuesto"
           >
             {balance === null
-              ? 'Saldo pendiente de distribución'
+              ? paymentOnlyUnresolved
+                ? 'Pago pendiente de aplicar'
+                : 'Saldo pendiente de distribución'
               : formatFinancialAmount(credit ? balance.slice(1) : balance)}
           </p>
         </div>
@@ -102,7 +108,9 @@ export function FinancialSummary({
       ) : null}
       {balance === null ? (
         <p className="mt-4 text-sm text-muted-foreground">
-          Revisá la distribución de las facturas y órdenes de pago vinculadas:{' '}
+          {paymentOnlyUnresolved
+            ? `Hay ${formatFinancialAmount(unallocatedPaymentAmount)} de medios de pago sin aplicar. Completá “Aplicación del cobro” en la orden de pago vinculada: `
+            : 'Revisá la distribución de las facturas y órdenes de pago vinculadas: '}
           {unresolved.map((document, index) => (
             <span key={document.id}>
               {index ? ', ' : ''}

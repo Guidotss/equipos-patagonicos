@@ -175,7 +175,7 @@ export type DocumentContext = {
 }
 
 export const STATUSES_COBRO: Record<string, string> = {
-  pendiente: 'Pendiente',
+  pendiente: 'Pendiente de cobro',
   parcial: 'Parcial',
   vencida: 'Vencida',
   cobrada: 'Cobrada',

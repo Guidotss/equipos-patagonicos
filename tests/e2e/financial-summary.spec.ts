@@ -33,7 +33,7 @@ test.beforeAll(async () => {
     (
       await db.query<{ id: string }>(
         `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
-    select $1, 'directa', 'jornada', $2 || n, $2, 'aprobada', current_date, 'en_curso' from generate_series(1,4) n returning id`,
+    select $1, 'directa', 'jornada', $2 || n, $2, 'aprobada', current_date, 'en_curso' from generate_series(1,5) n returning id`,
         [clientId, marker],
       )
     ).rows.map((row) => row.id),
@@ -180,6 +180,35 @@ test.beforeAll(async () => {
       ],
     },
     'FA-PEND',
+  )
+  await register(
+    'factura',
+    '2783000',
+    budgetIds[4],
+    {
+      invoiceAllocations: [
+        {
+          budgetId: budgetIds[4],
+          equipmentId: null,
+          equipmentStatus: 'unknown',
+          amount: '2783000',
+          historicalSettledAmount: '0',
+        },
+      ],
+    },
+    'FA-SIN-COBRO',
+  )
+  await register(
+    'orden_pago',
+    '2783000',
+    budgetIds[4],
+    {
+      paymentInstruments: [
+        instrument(crypto.randomUUID(), 'transfer', 'confirmed', '2783000'),
+      ],
+      paymentAllocations: [],
+    },
+    'OP-SIN-APLICAR',
   )
 })
 
@@ -404,4 +433,17 @@ test('resumen exacto y anulación y restauración con motivo', async ({
         animations: 'disabled',
       })
   }
+  await page.goto(`/presupuestos/${budgetIds[4]}`)
+  await expect(page.getByTestId('saldo-presupuesto')).toHaveText(
+    'Pago pendiente de aplicar',
+  )
+  await expect(
+    page.getByRole('region', { name: 'Resumen financiero' }),
+  ).toContainText('$ 2.783.000,00 de medios de pago sin aplicar')
+  await expect(
+    page
+      .getByRole('region', { name: 'Resumen financiero' })
+      .getByRole('link', { name: 'OP-SIN-APLICAR' }),
+  ).toBeVisible()
+  await expect(page.getByText('Pendiente de cobro')).toBeVisible()
 })

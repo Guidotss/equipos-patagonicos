@@ -139,6 +139,14 @@ export default async function BudgetPage({
           advances={budget.exact_advances}
           pendingChecks={budget.exact_pending}
           balance={budget.exact_balance}
+          unallocatedPaymentAmount={String(
+            budget.linked_unallocated_instrument_amount,
+          )}
+          paymentOnlyUnresolved={
+            (budget.linked_unallocated_instrument_count ?? 0) > 0 &&
+            (budget.linked_unallocated_invoice_count ?? 0) === 0 &&
+            (budget.linked_unallocated_payment_count ?? 0) === 0
+          }
           documents={unresolvedDocuments(documentos, contexto)}
           historicalAdvances={historicalAdvances(contexto, id)}
         />
