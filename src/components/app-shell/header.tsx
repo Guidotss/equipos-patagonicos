@@ -1,32 +1,52 @@
 import Link from 'next/link'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export type Crumb = { texto: string; href?: string }
 
 /** Barra fina de arriba con el camino hasta la página actual. */
-export function BarCrumbs({ crumbs }: { crumbs: Crumb[] }) {
+export function BarCrumbs({
+  crumbs,
+  root = { texto: 'Inicio', href: '/' },
+  variant = 'bar',
+}: {
+  crumbs: Crumb[]
+  root?: Crumb
+  variant?: 'bar' | 'inline'
+}) {
+  const trail = crumbs[0]?.texto === root.texto ? crumbs : [root, ...crumbs]
+
   return (
-    <div className="z-10 flex h-14 items-center border-b bg-background/90 px-4 backdrop-blur md:sticky md:top-0 md:px-9">
-      <nav aria-label="Ubicación" className="min-w-0 flex-1">
+    <div
+      className={cn(
+        variant === 'bar'
+          ? 'z-10 flex h-14 items-center border-b bg-background/90 px-4 backdrop-blur md:sticky md:top-0 md:px-9'
+          : 'flex min-h-5 items-center',
+      )}
+    >
+      <nav
+        aria-label="Ruta de navegación"
+        className="min-w-0 flex-1 overflow-x-auto"
+      >
         <ol className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-          {crumbs.map((crumb, index) => (
+          {trail.map((crumb, index) => (
             <li
               key={`${index}-${crumb.texto}`}
               className={cn(
                 'flex min-w-0 items-center gap-1.5',
                 index === 0 && 'shrink-0',
+                index > 0 && index < trail.length - 1 && 'max-w-36 shrink-0',
+                index === trail.length - 1 && 'flex-1',
               )}
             >
               {index > 0 ? (
-                <span aria-hidden className="shrink-0">
-                  /
-                </span>
+                <ChevronRight aria-hidden className="size-3.5 shrink-0" />
               ) : null}
               {crumb.href ? (
                 <Link
                   href={crumb.href}
                   title={crumb.texto}
-                  className="min-w-0 truncate transition-colors hover:text-foreground"
+                  className="inline-flex min-h-11 min-w-0 items-center truncate rounded-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   {crumb.texto}
                 </Link>

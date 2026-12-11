@@ -1,13 +1,12 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { ArrowLeft } from 'lucide-react'
 import { requireCraneOperator } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { listOperatorCranes } from '@/lib/crane-operators/queries'
 import { todayArgentina } from '@/lib/format/dates'
 import { isUuid } from '@/lib/validation'
 import { HeaderForm } from '@/components/form/structure-form'
+import { BarCrumbs } from '@/components/app-shell/header'
 import { IconCrane } from '@/components/settings/icon-crane'
 import { NoteForm } from '@/components/crane-operators/note-form'
 
@@ -27,13 +26,11 @@ export default async function NewOperatorNote({
 
   return (
     <>
-      <Link
-        href="/operator"
-        className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        Mis remitos
-      </Link>
+      <BarCrumbs
+        root={{ texto: 'Mis remitos', href: '/operator' }}
+        crumbs={[{ texto: 'Cargar remito' }]}
+        variant="inline"
+      />
       <HeaderForm
         titulo="Cargar remito"
         descripcion="Adjuntá el remito del trabajo realizado."

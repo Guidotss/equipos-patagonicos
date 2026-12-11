@@ -9,6 +9,7 @@ import {
   listOperatorCranes,
 } from '@/lib/crane-operators/queries'
 import { HeaderForm } from '@/components/form/structure-form'
+import { BarCrumbs } from '@/components/app-shell/header'
 import { IconCrane } from '@/components/settings/icon-crane'
 import { NoteList } from '@/components/crane-operators/note-list'
 import { FrameListing } from '@/components/listings/frame-listing'
@@ -37,6 +38,11 @@ export default async function OperatorHome({
     redirect(validPage === 1 ? '/operator' : `/operator?page=${validPage}`)
   return (
     <>
+      <BarCrumbs
+        root={{ texto: 'Mis remitos', href: '/operator' }}
+        crumbs={[{ texto: 'Mis remitos' }]}
+        variant="inline"
+      />
       <HeaderForm
         titulo="Mis remitos"
         descripcion="Remitos de los trabajos que realizaste."
