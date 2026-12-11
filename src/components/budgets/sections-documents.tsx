@@ -83,15 +83,21 @@ export function SectionsDocuments({
                   return (
                     <li
                       key={document.id}
-                      className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0"
+                      className="py-4 first:pt-0 last:pb-0"
                       data-documento={document.id}
                     >
-                      <div className="flex flex-wrap items-start gap-3">
+                      <div
+                        className={
+                          tipo === 'orden_pago'
+                            ? 'grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-3 lg:grid-cols-[1.25rem_minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-x-6'
+                            : 'flex flex-wrap items-start gap-3'
+                        }
+                      >
                         <FileText
                           aria-hidden
                           className="mt-0.5 size-5 shrink-0 text-muted-foreground"
                         />
-                        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+                        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <Link
                               href={`/documentos/${document.id}`}
@@ -127,20 +133,35 @@ export function SectionsDocuments({
                               Factura {numberDocument(linkedInvoice)}
                             </Link>
                           ) : null}
-                          <p className="text-sm text-muted-foreground">
-                            {document.fecha
-                              ? formatShortDate(document.fecha)
-                              : 'Sin fecha'}
-                            {document.monto
-                              ? ` · ${tipo === 'factura' ? 'Total ' : ''}${formatCurrency(document.monto)}`
-                              : ''}
-                            {invoice
-                              ? ` · ${invoice.exact_balance == null ? 'Saldo por determinar' : `Saldo ${formatFinancialAmount(invoice.exact_balance)}`}`
-                              : ''}
-                            {document.fecha_vencimiento
-                              ? ` · Vence ${formatShortDate(document.fecha_vencimiento)}`
-                              : ''}
-                          </p>
+                          {tipo === 'orden_pago' ? (
+                            <div>
+                              {document.monto ? (
+                                <p className="text-xl font-semibold tracking-tight tabular-nums text-foreground">
+                                  {formatCurrency(document.monto)}
+                                </p>
+                              ) : null}
+                              <p className="text-xs text-muted-foreground">
+                                {document.fecha
+                                  ? `Emitida el ${formatShortDate(document.fecha)}`
+                                  : 'Sin fecha de emisión'}
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              {document.fecha
+                                ? formatShortDate(document.fecha)
+                                : 'Sin fecha'}
+                              {document.monto
+                                ? ` · ${tipo === 'factura' ? 'Total ' : ''}${formatCurrency(document.monto)}`
+                                : ''}
+                              {invoice
+                                ? ` · ${invoice.exact_balance == null ? 'Saldo por determinar' : `Saldo ${formatFinancialAmount(invoice.exact_balance)}`}`
+                                : ''}
+                              {document.fecha_vencimiento
+                                ? ` · Vence ${formatShortDate(document.fecha_vencimiento)}`
+                                : ''}
+                            </p>
+                          )}
                           {document.periodo_desde || document.periodo_hasta ? (
                             <p className="text-sm text-muted-foreground">
                               Período{' '}
@@ -190,19 +211,27 @@ export function SectionsDocuments({
                           </ul>
                         </div>
                         {tipo === 'orden_pago' ? (
-                          <PaymentOrderInstruments
-                            opId={document.id}
-                            financialVersion={document.financial_version}
-                            instruments={
-                              financeByDocument[document.id]
-                                ?.paymentInstruments ?? []
-                            }
-                            orderVoided={
-                              Boolean(document.deleted_at) || anulados
-                            }
-                          />
+                          <div className="col-span-2 min-w-0 border-t pt-3 lg:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-t-0 lg:py-0 lg:pl-6">
+                            <PaymentOrderInstruments
+                              opId={document.id}
+                              financialVersion={document.financial_version}
+                              instruments={
+                                financeByDocument[document.id]
+                                  ?.paymentInstruments ?? []
+                              }
+                              orderVoided={
+                                Boolean(document.deleted_at) || anulados
+                              }
+                            />
+                          </div>
                         ) : null}
-                        <div className="flex flex-wrap items-start gap-2">
+                        <div
+                          className={
+                            tipo === 'orden_pago'
+                              ? 'col-span-2 flex flex-wrap items-start gap-2 lg:col-span-1 lg:col-start-2'
+                              : 'flex flex-wrap items-start gap-2'
+                          }
+                        >
                           {!document.deleted_at ? (
                             <>
                               <Button variant="ghost" size="sm" asChild>

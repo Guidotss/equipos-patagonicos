@@ -111,7 +111,7 @@ export function PaymentOrderStatus({
     <div
       ref={container}
       tabIndex={-1}
-      className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs outline-none"
+      className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 text-xs outline-none"
     >
       <Button
         ref={clearingButton}
