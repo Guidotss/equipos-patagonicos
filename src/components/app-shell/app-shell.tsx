@@ -2,6 +2,8 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { UserCurrent } from '@/lib/auth'
+import { NavigationFeedback } from './navigation-feedback'
+import { PageLoading } from './page-loading'
 import { MobileNav } from './mobile-nav'
 import { SidebarNav } from './sidebar-nav'
 import { UserMenu } from './user-menu'
@@ -61,7 +63,11 @@ export function AppShell({
               <UserMenu nombre={user.nombre} email={user.email} />
             </div>
           </header>
-          <main className="flex-1">{children}</main>
+          <main className="flex-1">
+            <NavigationFeedback fallback={<PageLoading />}>
+              {children}
+            </NavigationFeedback>
+          </main>
         </div>
       </div>
     </TooltipProvider>

@@ -1,6 +1,8 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { UserMenu } from '@/components/app-shell/user-menu'
+import { NavigationFeedback } from '@/components/app-shell/navigation-feedback'
+import { OperatorPageLoading } from '@/components/app-shell/page-loading'
 import type { UserCurrent } from '@/lib/auth'
 
 export function OperatorShell({
@@ -28,7 +30,9 @@ export function OperatorShell({
         </div>
       </header>
       <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6 pb-12 sm:px-6 sm:py-8">
-        {children}
+        <NavigationFeedback fallback={<OperatorPageLoading />}>
+          {children}
+        </NavigationFeedback>
       </main>
     </div>
   )
