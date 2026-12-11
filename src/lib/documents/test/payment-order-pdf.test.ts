@@ -9,15 +9,23 @@ const fileId = '22222222-2222-4222-8222-222222222222'
 const path = `documentos/${clientId}/${fileId}.pdf`
 const pdfBytes = new TextEncoder().encode('%PDF-1.7\n')
 
-const { extractText, getDocumentProxy, requireStaff, createClient } =
-  vi.hoisted(() => ({
-    extractText: vi.fn(),
-    getDocumentProxy: vi.fn(),
-    requireStaff: vi.fn(),
-    createClient: vi.fn(),
-  }))
+const {
+  getDocumentProxy,
+  getPage,
+  getTextContent,
+  destroy,
+  requireStaff,
+  createClient,
+} = vi.hoisted(() => ({
+  getDocumentProxy: vi.fn(),
+  getPage: vi.fn(),
+  getTextContent: vi.fn(),
+  destroy: vi.fn(),
+  requireStaff: vi.fn(),
+  createClient: vi.fn(),
+}))
 
-vi.mock('unpdf', () => ({ extractText, getDocumentProxy }))
+vi.mock('unpdf', () => ({ getDocumentProxy }))
 vi.mock('@/lib/auth', () => ({ requireStaff }))
 vi.mock('@/lib/supabase/server', () => ({ createClient }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -37,8 +45,15 @@ beforeEach(() => {
   requireStaff.mockResolvedValue({})
   createClient.mockResolvedValue(supabase)
   download.mockResolvedValue({ data: new Blob([pdfBytes]), error: null })
-  getDocumentProxy.mockResolvedValue({ numPages: 4, destroy: vi.fn() })
-  extractText.mockResolvedValue({ text: 'Texto sin formato reconocido' })
+  getPage.mockResolvedValue({ getTextContent })
+  getTextContent.mockResolvedValue({
+    items: [{ str: 'Texto sin formato reconocido', hasEOL: false }],
+  })
+  getDocumentProxy.mockResolvedValue({
+    numPages: 4,
+    getPage,
+    loadingTask: { destroy },
+  })
 })
 
 describe('readPaymentOrderPdf', () => {
@@ -81,11 +96,16 @@ describe('readPaymentOrderPdf', () => {
   })
 
   it('rechaza demasiadas páginas antes de extraer texto', async () => {
-    getDocumentProxy.mockResolvedValue({ numPages: 51, destroy: vi.fn() })
+    getDocumentProxy.mockResolvedValue({
+      numPages: 9,
+      getPage,
+      loadingTask: { destroy },
+    })
     await expect(readPaymentOrderPdf(supabase, clientId, path)).rejects.toThrow(
-      '50 páginas',
+      '8 páginas',
     )
-    expect(extractText).not.toHaveBeenCalled()
+    expect(getPage).not.toHaveBeenCalled()
+    expect(destroy).toHaveBeenCalledOnce()
   })
 
   it('lee un PDF admitido y ofrece carga manual si el texto es desconocido', async () => {
@@ -95,10 +115,10 @@ describe('readPaymentOrderPdf', () => {
     expect(from).toHaveBeenCalledWith('documentos')
     expect(download).toHaveBeenCalledWith(path)
     expect(getDocumentProxy).toHaveBeenCalledWith(new Uint8Array(pdfBytes))
-    expect(extractText).toHaveBeenCalledWith(
-      expect.objectContaining({ numPages: 4 }),
-      { mergePages: true },
-    )
+    expect(getPage.mock.calls.map(([pageNumber]) => pageNumber)).toEqual([
+      1, 2, 3, 4,
+    ])
+    expect(destroy).toHaveBeenCalledOnce()
   })
 
   it('devuelve una propuesta estructurada sin exponer el texto del PDF', async () => {
@@ -109,7 +129,10 @@ describe('readPaymentOrderPdf', () => {
       ),
       'utf8',
     )
-    extractText.mockResolvedValue({ text })
+    getTextContent.mockResolvedValueOnce({
+      items: text.split('\n').map((str) => ({ str, hasEOL: true })),
+    })
+    getTextContent.mockResolvedValue({ items: [] })
 
     const result = await previewPaymentOrder({ clientId, path })
 
@@ -118,6 +141,26 @@ describe('readPaymentOrderPdf', () => {
       datos: { format: 'ieb', number: '123456', total: '5566000.00' },
     })
     expect(JSON.stringify(result)).not.toContain('ORDPAG')
+    expect(destroy).toHaveBeenCalledOnce()
+  })
+
+  it('libera el proxy si falla la extracción de texto', async () => {
+    getTextContent.mockRejectedValue(new Error('PDF ilegible'))
+    await expect(readPaymentOrderPdf(supabase, clientId, path)).rejects.toThrow(
+      'carga manual',
+    )
+    expect(destroy).toHaveBeenCalledOnce()
+  })
+
+  it('limita el texto extraído antes de analizarlo y libera el proxy', async () => {
+    getTextContent.mockResolvedValue({
+      items: [{ str: 'x'.repeat(100_001), hasEOL: false }],
+    })
+    await expect(readPaymentOrderPdf(supabase, clientId, path)).rejects.toThrow(
+      'texto del PDF supera',
+    )
+    expect(destroy).toHaveBeenCalledOnce()
+    expect(getPage).toHaveBeenCalledOnce()
   })
 
   it('devuelve un mensaje claro cuando falla la descarga', async () => {
