@@ -7,6 +7,7 @@ import { LoaderCircle } from 'lucide-react'
 import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
 import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 
 import { DocumentAttachmentsSection } from './document-attachments-section'
 import { DocumentBudgetTypeSection } from './document-budget-type-section'
@@ -22,6 +23,7 @@ import { PaymentAllocationsSection } from './payment-allocations-section'
 import { PaymentInstrumentsSection } from './payment-instruments-section'
 import { InvoiceAllocationsSection } from './invoice-allocations-section'
 import { useDocumentForm } from './use-document-form'
+import { PaymentOrderProposalView } from './payment-order-proposal'
 
 const subscribeToFormReadiness = () => () => undefined
 const isBrowserFormReady = () => true
@@ -55,6 +57,12 @@ export function DocumentForm(props: DocumentFormProps) {
     message,
     errors,
     onChangeFiles,
+    paymentOrderProposal,
+    paymentOrderPreviewError,
+    paymentOrderPreviewing,
+    paymentOrderBackup,
+    restorePaymentOrderBackup,
+    applyPaymentOrder,
     changeField,
     chooseBudget,
     save,
@@ -111,6 +119,21 @@ export function DocumentForm(props: DocumentFormProps) {
             onChangeFiles={onChangeFiles}
             errors={errors}
           />
+          {values.tipo === 'orden_pago' && (paymentOrderProposal || paymentOrderPreviewError || paymentOrderPreviewing) ? (
+            <PaymentOrderProposalView
+              proposal={paymentOrderProposal}
+              error={paymentOrderPreviewError}
+              busy={paymentOrderPreviewing}
+              existingCount={finance.snapshot.paymentInstruments.length}
+              onApply={applyPaymentOrder}
+              backupAvailable={paymentOrderBackup}
+              onRestore={restorePaymentOrderBackup}
+              reason={finance.reason}
+            />
+          ) : null}
+          {values.tipo === 'orden_pago' && paymentOrderBackup ? (
+            <Button type="button" variant="outline" onClick={restorePaymentOrderBackup}>Restaurar medios anteriores</Button>
+          ) : null}
           <DocumentDetailsSection
             values={values}
             changeField={changeField}

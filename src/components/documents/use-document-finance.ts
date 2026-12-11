@@ -53,24 +53,24 @@ export function useDocumentFinance({
       JSON.stringify(snapshot) !== JSON.stringify(baseline.snapshot))
 
   function updateInvoices(invoiceAllocations: InvoiceAllocation[]) {
-    setSnapshot({ ...snapshot, invoiceAllocations })
+    setSnapshot((previous) => ({ ...previous, invoiceAllocations }))
   }
   function updateInstruments(paymentInstruments: PaymentInstrument[]) {
-    setSnapshot({ ...snapshot, paymentInstruments })
+    setSnapshot((previous) => ({ ...previous, paymentInstruments }))
   }
   function updateAllocations(paymentAllocations: PaymentAllocation[]) {
-    setSnapshot({ ...snapshot, paymentAllocations })
+    setSnapshot((previous) => ({ ...previous, paymentAllocations }))
   }
   function removeInstrument(id: string) {
-    setSnapshot({
-      ...snapshot,
-      paymentInstruments: snapshot.paymentInstruments.filter(
+    setSnapshot((previous) => ({
+      ...previous,
+      paymentInstruments: previous.paymentInstruments.filter(
         (item) => item.id !== id,
       ),
-      paymentAllocations: snapshot.paymentAllocations.filter(
+      paymentAllocations: previous.paymentAllocations.filter(
         (item) => item.instrumentId !== id,
       ),
-    })
+    }))
   }
   function replaceInstrument(
     id: string,

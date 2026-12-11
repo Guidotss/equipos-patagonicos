@@ -4,6 +4,7 @@ import {
   changeInstrumentStatus,
   readDocumentContext,
   saveDocument,
+  previewPaymentOrder,
 } from '@/app/(app)/documentos/actions'
 import {
   AMBIGUOUS_EQUIPMENT_MESSAGE,
@@ -28,6 +29,8 @@ import type { DocumentFormProps } from './document-form.types'
 import { useDocumentFinance } from './use-document-finance'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
 import { parseAmountCents } from '@/lib/finance/amounts'
+import type { PaymentOrderProposal } from '@/lib/documents/payment-order-extraction'
+import { applyPaymentOrderProposal } from './payment-order-proposal-model'
 
 export type InstrumentStatusError = { message: string } | { settledOn: string }
 
@@ -65,6 +68,14 @@ export function useDocumentForm(props: DocumentFormProps) {
   const [originalDeliveryNotes] = useState(() => initialDeliveryNotes(props))
   const [deliveryNotes, setDeliveryNotes] = useState(originalDeliveryNotes)
   const [newFiles, setNewFiles] = useState<UploadedFile[]>([])
+  const [paymentOrderProposal, setPaymentOrderProposal] = useState<PaymentOrderProposal | null>(null)
+  const [paymentOrderPreviewError, setPaymentOrderPreviewError] = useState('')
+  const [paymentOrderPreviewing, setPaymentOrderPreviewing] = useState(false)
+  const [paymentOrderBackup, setPaymentOrderBackup] = useState<{
+    instruments: PaymentInstrument[]
+    allocations: typeof finance.snapshot.paymentAllocations
+  } | null>(null)
+  const proposalRequest = useRef(0)
   const [uploading, setUploading] = useState(false)
   const [remove, setRemovedFileIds] = useState<string[]>([])
   const [message, setMessage] = useState('')
@@ -134,8 +145,26 @@ export function useDocumentForm(props: DocumentFormProps) {
     (files: UploadedFile[], pendingList: boolean) => {
       setNewFiles(files)
       setUploading(pendingList)
+      const request = ++proposalRequest.current
+      setPaymentOrderProposal(null)
+      setPaymentOrderPreviewError('')
+      const pdfs = files.filter((file) => file.nombre_original.toLowerCase().endsWith('.pdf'))
+      if (values.tipo !== 'orden_pago' || pdfs.length !== 1 || files.length !== 1 || pendingList || !clientId) {
+        setPaymentOrderPreviewing(false)
+        return
+      }
+      setPaymentOrderPreviewing(true)
+      void previewPaymentOrder({ clientId, path: pdfs[0].path }).then((result) => {
+        if (request !== proposalRequest.current) return
+        if (result.ok) setPaymentOrderProposal(result.datos)
+        else setPaymentOrderPreviewError(result.message)
+      }).catch(() => {
+        if (request === proposalRequest.current) setPaymentOrderPreviewError('No se pudo leer el PDF. Podés cargar los datos manualmente.')
+      }).finally(() => {
+        if (request === proposalRequest.current) setPaymentOrderPreviewing(false)
+      })
     },
-    [],
+    [clientId, values.tipo],
   )
   function setRequestedInvoiceId(invoiceId: string) {
     setSelection((previous) => ({ ...previous, invoiceId }))
@@ -156,6 +185,35 @@ export function useDocumentForm(props: DocumentFormProps) {
   function changeField(field: keyof DocumentFormValues, value: string) {
     if (field === 'tipo') setRequestedInvoiceId('')
     setValues((previous) => ({ ...previous, [field]: value }))
+  }
+  function applyPaymentOrder(dates: Record<number, string>, replace: boolean) {
+    if (!paymentOrderProposal) return
+    const instruments = applyPaymentOrderProposal(
+      paymentOrderProposal, dates, finance.snapshot.paymentInstruments, replace,
+      () => crypto.randomUUID(),
+    )
+    if (!instruments) return
+    if (replace) {
+      setPaymentOrderBackup({
+        instruments: finance.snapshot.paymentInstruments,
+        allocations: finance.snapshot.paymentAllocations,
+      })
+      finance.updateAllocations([])
+    }
+    finance.updateInstruments(instruments)
+    setValues((previous) => ({
+      ...previous,
+      numero: paymentOrderProposal.number,
+      ...(paymentOrderProposal.issuedOn ? { fecha: paymentOrderProposal.issuedOn } : {}),
+      monto: paymentOrderProposal.total,
+    }))
+    setPaymentOrderProposal(null)
+  }
+  function restorePaymentOrderBackup() {
+    if (!paymentOrderBackup) return
+    finance.updateInstruments(paymentOrderBackup.instruments)
+    finance.updateAllocations(paymentOrderBackup.allocations)
+    setPaymentOrderBackup(null)
   }
 
   async function chooseBudget(id: string) {
@@ -394,6 +452,12 @@ export function useDocumentForm(props: DocumentFormProps) {
     message,
     errors,
     onChangeFiles,
+    paymentOrderProposal,
+    paymentOrderPreviewError,
+    paymentOrderPreviewing,
+    paymentOrderBackup: Boolean(paymentOrderBackup),
+    restorePaymentOrderBackup,
+    applyPaymentOrder,
     changeField,
     chooseBudget,
     save,
