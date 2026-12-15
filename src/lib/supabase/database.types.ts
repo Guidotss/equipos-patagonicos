@@ -1175,6 +1175,58 @@ export type Database = {
         }
         Relationships: []
       }
+      home_dismissals: {
+        Row: {
+          dismissed_at: string
+          dismissed_by: string | null
+          id: string
+          item_id: string
+          queue: string
+          reason: string
+          reference_date: string | null
+          restored_at: string | null
+          restored_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          dismissed_at?: string
+          dismissed_by?: string | null
+          id?: string
+          item_id: string
+          queue: string
+          reason?: string
+          reference_date?: string | null
+          restored_at?: string | null
+          restored_by?: string | null
+        }
+        Update: {
+          dismissed_at?: string
+          dismissed_by?: string | null
+          id?: string
+          item_id?: string
+          queue?: string
+          reason?: string
+          reference_date?: string | null
+          restored_at?: string | null
+          restored_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'home_dismissals_dismissed_by_fkey'
+            columns: ['dismissed_by']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'home_dismissals_restored_by_fkey'
+            columns: ['restored_by']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       invoice_allocations: {
         Row: {
           amount: number
@@ -2063,6 +2115,10 @@ export type Database = {
           upload_id: string
         }[]
       }
+      dismiss_home_item: {
+        Args: { p_item_id: string; p_queue: string; p_reason?: string }
+        Returns: boolean
+      }
       duplicar_cotizacion: {
         Args: { p_cliente_id?: string; p_id: string }
         Returns: string
@@ -2098,6 +2154,31 @@ export type Database = {
         Args: { p_contenido: Json; p_id?: string; p_nombre: string }
         Returns: string
       }
+      home_dismissed_items: {
+        Args: { p_limit?: number; p_offset?: number; p_queue: string }
+        Returns: {
+          asunto: string
+          cliente_id: string
+          cliente_razon_social: string
+          cola: string
+          contacto_nombre: string
+          dias: number
+          dismissal_id: string
+          dismissed_at: string
+          dismissed_by: string
+          dismissed_by_name: string
+          email: string
+          fecha: string
+          fecha_referencia: string
+          id: string
+          importe: number
+          numero: string
+          presupuesto_id: string
+          reason: string
+          telefono: string
+          vence_el: string
+        }[]
+      }
       importar_cotizacion: { Args: { p_datos: Json }; Returns: string }
       importar_factura_historica: { Args: { p_datos: Json }; Returns: Json }
       inicio_pendientes: {
@@ -2131,6 +2212,7 @@ export type Database = {
         Returns: {
           cantidad: number
           cola: string
+          dismissed_count: number
           importe: number
         }[]
       }
@@ -2205,6 +2287,10 @@ export type Database = {
       restaurar_documento: {
         Args: { p_expected_version?: number; p_id: string; p_reason?: string }
         Returns: undefined
+      }
+      restore_home_item: {
+        Args: { p_item_id: string; p_queue: string }
+        Returns: boolean
       }
       revertir_aprobacion: { Args: { p_id: string }; Returns: undefined }
       save_delivery_note_with_invoice: {

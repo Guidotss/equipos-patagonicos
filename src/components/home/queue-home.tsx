@@ -1,5 +1,6 @@
-import { ArrowRight, Mail, Phone } from 'lucide-react'
+import { ArrowRight, EyeOff, Mail, Phone } from 'lucide-react'
 import Link from 'next/link'
+import { DismissItem } from '@/components/home/dismissal-actions'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -17,7 +18,13 @@ import { formatFinancialAmount } from '@/lib/finance/amounts'
 import type { PendingHome, ResumenHome } from '@/lib/home/queries'
 import {
   antiguedadCobranza,
+  emptyQueueText,
+  homeHref,
+  isDismissibleQueue,
   pendingAction,
+  pendingHref,
+  pendingLabel,
+  pendingTitle,
   QUEUES_HOME,
   vencimientoPending,
   type QueueHome,
@@ -134,20 +141,32 @@ export function QueueHome({
   className?: string
 }) {
   const datos = QUEUES_HOME[cola]
+  const headingId = `cola-${cola}`
+  const total = resumen?.cantidad ?? 0
+  const dismissed = isDismissibleQueue(cola)
+    ? (resumen?.dismissed_count ?? 0)
+    : 0
+  const showAll = !complete && total > 0
   return (
-    <section
-      aria-labelledby={`cola-${cola}`}
-      className={className}
-      data-cola={cola}
-    >
+    <section aria-labelledby={headingId} className={className} data-cola={cola}>
       <Card className="h-full">
         <CardHeader className="border-b">
           <CardTitle>
-            <h2 id={`cola-${cola}`}>{datos.titulo}</h2>
+            {/* Recibe el foco cuando se omite el último pendiente de la lista. */}
+            <h2
+              id={headingId}
+              tabIndex={-1}
+              className="scroll-mt-16 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {datos.titulo}
+            </h2>
           </CardTitle>
           <CardDescription>{datos.descripcion}</CardDescription>
-          <CardAction>
-            <Count>{resumen?.cantidad ?? 0}</Count>
+          <CardAction aria-live="polite" aria-atomic="true">
+            <Count>
+              <span data-testid={`cantidad-${cola}`}>{total}</span>
+              <span className="sr-only"> pendientes</span>
+            </Count>
           </CardAction>
         </CardHeader>
         <CardContent className="flex-1">
@@ -170,12 +189,33 @@ export function QueueHome({
             <ul className="flex flex-col divide-y">
               {rows.map((row) => {
                 const accion = pendingAction(row, cola)
-                const href =
-                  cola === 'seguimiento' || cola === 'actualizacion'
-                    ? `/cotizaciones/${row.id}`
-                    : cola === 'falta_oc'
-                      ? `/presupuestos/${row.id}`
-                      : `/documentos/${row.id}`
+                const title = pendingTitle(row.numero, cola)
+                const actions = (
+                  <>
+                    {cola === 'para_facturar' && row.canLinkInvoice ? (
+                      <Link
+                        href={`/documentos/${row.id}#delivery-note-invoice`}
+                        className="text-primary underline-offset-4 hover:underline"
+                      >
+                        Vincular factura
+                        <span className="sr-only">
+                          {' '}
+                          · {row.numero || row.cliente_razon_social}
+                        </span>
+                      </Link>
+                    ) : null}
+                    <Link
+                      href={accion.href}
+                      className="text-primary underline-offset-4 hover:underline"
+                    >
+                      {accion.texto}
+                      <span className="sr-only">
+                        {' '}
+                        · {row.numero || row.cliente_razon_social}
+                      </span>
+                    </Link>
+                  </>
+                )
                 return (
                   <li
                     key={row.id}
@@ -183,16 +223,11 @@ export function QueueHome({
                     data-pendiente={row.id}
                   >
                     <Link
-                      href={href}
+                      href={pendingHref(row.id, cola)}
                       className="flex flex-col gap-0.5 hover:text-primary"
                     >
                       <span className="font-medium [overflow-wrap:anywhere]">
-                        {cola === 'para_facturar'
-                          ? 'Remito '
-                          : cola === 'cobranzas'
-                            ? ''
-                            : 'N° '}
-                        {row.numero || 'Sin número'}
+                        {title}
                       </span>
                       <span className="text-sm">
                         {row.cliente_razon_social}
@@ -204,30 +239,20 @@ export function QueueHome({
                       </p>
                     ) : null}
                     <DetailPending fila={row} cola={cola} today={today} />
-                    <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 text-sm font-medium">
-                      {cola === 'para_facturar' && row.canLinkInvoice ? (
-                        <Link
-                          href={`/documentos/${row.id}#delivery-note-invoice`}
-                          className="text-primary underline-offset-4 hover:underline"
-                        >
-                          Vincular factura
-                          <span className="sr-only">
-                            {' '}
-                            · {row.numero || row.cliente_razon_social}
-                          </span>
-                        </Link>
-                      ) : null}
-                      <Link
-                        href={accion.href}
-                        className="text-primary underline-offset-4 hover:underline"
+                    {isDismissibleQueue(cola) && row.id ? (
+                      <DismissItem
+                        queue={cola}
+                        itemId={row.id}
+                        label={pendingLabel(row, cola)}
+                        headingId={headingId}
                       >
-                        {accion.texto}
-                        <span className="sr-only">
-                          {' '}
-                          · {row.numero || row.cliente_razon_social}
-                        </span>
-                      </Link>
-                    </div>
+                        {actions}
+                      </DismissItem>
+                    ) : (
+                      <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 text-sm font-medium">
+                        {actions}
+                      </div>
+                    )}
                   </li>
                 )
               })}
@@ -235,9 +260,7 @@ export function QueueHome({
           ) : (
             <div className="flex flex-col items-start gap-3 py-3">
               <p className="text-sm text-muted-foreground">
-                {complete && (resumen?.cantidad ?? 0) > 0
-                  ? 'No hay más pendientes en esta página.'
-                  : datos.empty}
+                {emptyQueueText({ queue: cola, total, dismissed, complete })}
               </p>
               <Link
                 href={datos.enlaceEmpty}
@@ -248,14 +271,29 @@ export function QueueHome({
             </div>
           )}
         </CardContent>
-        {!complete && (resumen?.cantidad ?? 0) > 0 ? (
-          <CardFooter>
-            <Button variant="ghost" size="sm" asChild className="w-full">
-              <Link href={`/?cola=${cola}`}>
-                Ver todos ({resumen?.cantidad})
-                <ArrowRight data-icon="inline-end" aria-hidden />
-              </Link>
-            </Button>
+        {showAll || dismissed > 0 ? (
+          <CardFooter className="gap-2">
+            {showAll ? (
+              <Button variant="ghost" size="sm" asChild className="flex-1">
+                <Link href={homeHref({ queue: cola })}>
+                  Ver todos ({total})
+                  <ArrowRight data-icon="inline-end" aria-hidden />
+                </Link>
+              </Button>
+            ) : null}
+            {dismissed > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                asChild
+                className="flex-1 text-muted-foreground"
+              >
+                <Link href={homeHref({ queue: cola, dismissed: true })}>
+                  <EyeOff data-icon="inline-start" aria-hidden />
+                  Omitidos ({dismissed})
+                </Link>
+              </Button>
+            ) : null}
           </CardFooter>
         ) : null}
       </Card>

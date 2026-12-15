@@ -2,7 +2,7 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { createClient } from '@/lib/supabase/server'
-import type { QueueHome } from './model'
+import type { DismissibleQueue, QueueHome } from './model'
 
 type PendingRow = Database['public']['Views']['v_inicio_colas']['Row'] & {
   exact_amount: string | null
@@ -12,7 +12,13 @@ export type ResumenHome =
   Database['public']['Functions']['inicio_resumen']['Returns'][number] & {
     exact_amount: string | null
   }
+export type DismissedHome =
+  Database['public']['Functions']['home_dismissed_items']['Returns'][number]
 export const PENDING_PER_PAGE = 25
+
+function readSummary(supabase: SupabaseClient<Database>) {
+  return supabase.rpc('inicio_resumen').select('*, exact_amount:importe::text')
+}
 
 async function notesWithExistingInvoice(
   supabase: SupabaseClient<Database>,
@@ -75,7 +81,7 @@ async function notesWithExistingInvoice(
 export async function readHome(cola?: QueueHome, pagina = 1) {
   const supabase = await createClient()
   const [resumen, pendingList] = await Promise.all([
-    supabase.rpc('inicio_resumen').select('*, exact_amount:importe::text'),
+    readSummary(supabase),
     supabase
       .rpc('inicio_pendientes', {
         p_cola: cola,
@@ -97,4 +103,20 @@ export async function readHome(cola?: QueueHome, pagina = 1) {
       canLinkInvoice: row.id !== null && linkableNotes.has(row.id),
     })),
   }
+}
+
+/** Omitidos de una cola, del más reciente al más viejo, con el mismo tamaño de página que «Ver todos». */
+export async function readDismissed(queue: DismissibleQueue, page = 1) {
+  const supabase = await createClient()
+  const [resumen, dismissedList] = await Promise.all([
+    readSummary(supabase),
+    supabase.rpc('home_dismissed_items', {
+      p_queue: queue,
+      p_limit: PENDING_PER_PAGE,
+      p_offset: (page - 1) * PENDING_PER_PAGE,
+    }),
+  ])
+  if (resumen.error) throw resumen.error
+  if (dismissedList.error) throw dismissedList.error
+  return { resumen: resumen.data, dismissedList: dismissedList.data }
 }
