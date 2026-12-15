@@ -1,5 +1,6 @@
 import { isDate } from '@/lib/format/dates'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
+import { SETTLED_ON_DATE_ERROR } from '@/lib/finance/labels'
 
 export function canManageCheck(
   instrument: Pick<PaymentInstrument, 'kind' | 'status'>,
@@ -13,8 +14,7 @@ export function canManageCheck(
 }
 
 export function effectiveDateError(date: string, today: string): string | null {
-  if (!date || !isDate(date) || date > today)
-    return 'Indicá una fecha efectiva válida que no sea futura.'
+  if (!date || !isDate(date) || date > today) return SETTLED_ON_DATE_ERROR
   return null
 }
 

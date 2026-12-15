@@ -20,7 +20,7 @@ describe('extractPaymentOrder', () => {
       issuedOn: '2026-11-16',
       total: '5566000.00',
       warnings: [
-        'Confirmá la fecha efectiva de las retenciones antes de guardar.',
+        'Revisá la fecha de cada retención antes de cargar los datos.',
       ],
     })
     expect(proposal?.instruments).toEqual([
@@ -66,7 +66,7 @@ describe('extractPaymentOrder', () => {
       issuedOn: '2026-12-01',
       total: '4101900.00',
       warnings: [
-        'Confirmá la fecha efectiva de las retenciones antes de guardar.',
+        'Revisá la fecha de cada retención antes de cargar los datos.',
       ],
     })
     expect(

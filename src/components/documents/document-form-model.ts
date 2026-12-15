@@ -1,8 +1,14 @@
-import { FIELDS_DOCUMENT } from '@/lib/documents/schemas'
-import type {
-  DocumentContext,
-  Document,
-  OptionBudget,
+import {
+  DOCUMENT_TYPE_REQUIRED,
+  DOCUMENT_TYPES,
+  FIELDS_DOCUMENT,
+  type DocumentType,
+} from '@/lib/documents/schemas'
+import {
+  numberDocument,
+  type DocumentContext,
+  type Document,
+  type OptionBudget,
 } from '@/lib/documents/screens'
 import { formatAmountTable } from '@/lib/format/amounts'
 import {
@@ -32,9 +38,93 @@ const normalizeNumber = (number: string) =>
     .replace(/[^a-z0-9]/g, '')
     .replace(/^0+/, '')
 
+/**
+ * Tipo con el que arranca el formulario: el del documento que se edita o el que define la entrada (`?nuevo=` de la
+ * ficha, `?tipo=` de «Subir documento», la OC de una cotización). Sin entrada queda vacío para que se elija: un tipo
+ * por defecto dejaba guardar una factura como remito sin notarlo.
+ */
+export function initialDocumentType({
+  document,
+  type,
+}: Pick<DocumentFormProps, 'document' | 'type'>): string {
+  return document?.tipo ?? type ?? ''
+}
+
+export const DOCUMENT_TYPE_HELP = 'Elegí qué documento vas a cargar.'
+
+/** Error del tipo antes de enviar; el servidor valida lo mismo con `schemaDocument`. */
+export function documentTypeErrors(
+  values: Pick<DocumentFormValues, 'tipo'>,
+): Record<string, string> {
+  return Object.hasOwn(DOCUMENT_TYPES, values.tipo)
+    ? {}
+    : { 'datos.tipo': DOCUMENT_TYPE_REQUIRED }
+}
+
+const NEW_DOCUMENT_TITLES: Record<DocumentType, string> = {
+  orden_compra: 'Nueva orden de compra',
+  remito: 'Nuevo remito',
+  factura: 'Nueva factura',
+  orden_pago: 'Nueva orden de pago',
+}
+
+/**
+ * Encabezado de un alta cuyo presupuesto y tipo ya los define la entrada (la ficha con `?nuevo=`, Inicio,
+ * `/documentos/nuevo?tipo=…&presupuesto=…` o la OC de una cotización). Con encabezado, el formulario oculta
+ * «Presupuesto y tipo». `null` cuando hay que elegirlos o al editar un documento.
+ */
+function documentEntry({
+  document,
+  type,
+  budgetId,
+  options,
+  invoiceId,
+  initialContext = EMPTY_DOCUMENT_CONTEXT,
+}: DocumentFormProps) {
+  if (document || !type || !Object.hasOwn(NEW_DOCUMENT_TITLES, type))
+    return null
+  const budget = budgetId
+    ? options.find((item) => item.id === budgetId)
+    : undefined
+  if (!budget) return null
+  const invoice =
+    type === 'orden_pago' && invoiceId
+      ? initialContext.facturas.find((item) => item.id === invoiceId)
+      : undefined
+  return { type, budget, invoice }
+}
+
+export function documentEntryTitle(props: DocumentFormProps): string | null {
+  const entry = documentEntry(props)
+  if (!entry) return null
+  const origin = `${props.quote ? 'Cotización' : 'Presupuesto'} N° ${entry.budget.numero}`
+  return entry.invoice
+    ? `Registrar pago de ${numberDocument(entry.invoice)} · ${origin}`
+    : `${NEW_DOCUMENT_TITLES[entry.type]} · ${origin}`
+}
+
+/**
+ * Debajo del encabezado de entrada: el cliente del presupuesto (la página no lo nombra, porque «Cambiar» permite
+ * elegir el de otro cliente) y, al registrar el pago de una factura, cómo aplicarlo a ella. En la OC de una
+ * cotización la página ya nombra al cliente y no hay nada que cambiar.
+ */
+export function documentEntryNotes(props: DocumentFormProps): {
+  client: string | null
+  help: string | null
+} {
+  const entry = documentEntry(props)
+  if (!entry || props.quote) return { client: null, help: null }
+  return {
+    client: entry.budget.cliente_razon_social,
+    help: entry.invoice
+      ? `Para aplicar el pago a ${numberDocument(entry.invoice)}, cargá los medios y elegila en «Destino del cobro».`
+      : null,
+  }
+}
+
 export function initialDocumentValues({
   document,
-  type = 'remito',
+  type,
   initialContext = EMPTY_DOCUMENT_CONTEXT,
   invoiceId,
 }: DocumentFormProps): DocumentFormValues {
@@ -44,7 +134,7 @@ export function initialDocumentValues({
       document?.[field] == null ? '' : String(document[field]),
     ]),
   ) as DocumentFormValues
-  initial.tipo = document?.tipo ?? type
+  initial.tipo = initialDocumentType({ document, type })
   initial.tipo_comprobante = document?.tipo_comprobante ?? 'FA'
   const invoice = initialContext.facturas.find((item) => item.id === invoiceId)
   if (
@@ -106,6 +196,35 @@ export function matchingDeliveryNoteInvoices(
 
 export const sameIds = (left: string[], right: string[]) =>
   left.length === right.length && left.every((id) => right.includes(id))
+
+export const CREDIT_NOTE_NOTICE =
+  'Las notas de crédito se guardan como respaldo y todavía no modifican saldos ni la facturación.'
+export const CREDIT_NOTE_DELIVERY_NOTES_NOTICE =
+  'Una nota de crédito no cubre remitos: desmarcalos y guardá.'
+
+/** Una nota de crédito se guarda como respaldo: no cubre remitos ni se distribuye entre trabajos. */
+export const isCreditNote = (
+  values: Pick<DocumentFormValues, 'tipo' | 'tipo_comprobante'>,
+) => values.tipo === 'factura' && values.tipo_comprobante === 'NC'
+
+/**
+ * Remitos que puede conservar una NC: solo los que ya tenía vinculados al abrirla (lo permitía un error anterior),
+ * para destildarlos a la vista. En un alta no hay vinculados, así que se destildan todos.
+ */
+export const creditNoteDeliveryNotes = (selected: string[], linked: string[]) =>
+  selected.filter((id) => linked.includes(id))
+
+/**
+ * «Remitos que cubre» de una factura: `select` en cualquier comprobante que no sea NC; `unlink` al editar una NC que
+ * ya tenía remitos vinculados (muestra solo esos, con un aviso); `hidden` en el resto de las NC.
+ */
+export function invoiceDeliveryNotesMode(
+  values: Pick<DocumentFormValues, 'tipo' | 'tipo_comprobante'>,
+  linked: string[],
+): 'select' | 'unlink' | 'hidden' {
+  if (!isCreditNote(values)) return 'select'
+  return linked.length ? 'unlink' : 'hidden'
+}
 
 export function documentFormSelections({
   values,

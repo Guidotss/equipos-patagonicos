@@ -10,9 +10,16 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 
 import { DocumentAttachmentsSection } from './document-attachments-section'
-import { DocumentBudgetTypeSection } from './document-budget-type-section'
+import {
+  DocumentBudgetTypeSection,
+  DocumentEntryHeader,
+} from './document-budget-type-section'
 import { DocumentDetailsSection } from './document-details-section'
-import { documentFormSelections } from './document-form-model'
+import {
+  documentFormSelections,
+  invoiceDeliveryNotesMode,
+  isCreditNote,
+} from './document-form-model'
 import type { DocumentFormProps } from './document-form.types'
 import {
   DeliveryNoteInvoiceSection,
@@ -24,6 +31,10 @@ import { PaymentInstrumentsSection } from './payment-instruments-section'
 import { InvoiceAllocationsSection } from './invoice-allocations-section'
 import { useDocumentForm } from './use-document-form'
 import { PaymentOrderProposalView } from './payment-order-proposal'
+import {
+  activeInstrumentCount,
+  replacementRequiresReason,
+} from './payment-order-proposal-model'
 
 const subscribeToFormReadiness = () => () => undefined
 const isBrowserFormReady = () => true
@@ -49,8 +60,13 @@ export function DocumentForm(props: DocumentFormProps) {
     equipmentLabel,
     contextReady,
     values,
+    entryTitle,
+    entryNotes,
+    showBudgetType,
+    changeEntry,
     deliveryNotes,
     setDeliveryNotes,
+    linkedDeliveryNotes,
     removedFileIds: remove,
     setRemovedFileIds,
     uploading,
@@ -75,6 +91,11 @@ export function DocumentForm(props: DocumentFormProps) {
   const { duplicate, clientBudgets, availableDeliveryNotes, visibleOptions } =
     documentFormSelections({ ...form, options, document })
   const back = budgetId ? `/presupuestos/${budgetId}` : '/presupuestos'
+  const deliveryNotesMode = invoiceDeliveryNotesMode(
+    values,
+    linkedDeliveryNotes,
+  )
+  const typeChosen = Boolean(values.tipo)
 
   return (
     <form
@@ -101,51 +122,81 @@ export function DocumentForm(props: DocumentFormProps) {
       >
         <legend className="sr-only">Contenido del documento</legend>
         <SheetForm>
-          <DocumentBudgetTypeSection
-            document={document}
-            quote={quote}
-            errors={errors}
-            selectedBudgetIds={selectedBudgetIds}
-            chooseBudget={chooseBudget}
-            values={values}
-            changeField={changeField}
-            visibleOptions={visibleOptions}
-          />
-          <DocumentAttachmentsSection
-            filesExisting={filesExisting}
-            removedFileIds={remove}
-            setRemovedFileIds={setRemovedFileIds}
-            clientId={clientId}
-            pending={pending}
-            onChangeFiles={onChangeFiles}
-            errors={errors}
-          />
-          {values.tipo === 'orden_pago' && (paymentOrderProposal || paymentOrderPreviewError || paymentOrderPreviewing) ? (
+          {entryTitle && !showBudgetType ? (
+            <DocumentEntryHeader
+              title={entryTitle}
+              client={entryNotes.client}
+              help={entryNotes.help}
+              onChange={quote ? undefined : changeEntry}
+            />
+          ) : (
+            <DocumentBudgetTypeSection
+              document={document}
+              quote={quote}
+              errors={errors}
+              selectedBudgetIds={selectedBudgetIds}
+              chooseBudget={chooseBudget}
+              values={values}
+              changeField={changeField}
+              visibleOptions={visibleOptions}
+            />
+          )}
+          {/* Sin tipo elegido solo se ve «Presupuesto y tipo»: los archivos se suben después, con el tipo ya definido. */}
+          {typeChosen ? (
+            <DocumentAttachmentsSection
+              filesExisting={filesExisting}
+              removedFileIds={remove}
+              setRemovedFileIds={setRemovedFileIds}
+              clientId={clientId}
+              pending={pending}
+              onChangeFiles={onChangeFiles}
+              errors={errors}
+            />
+          ) : null}
+          {values.tipo === 'orden_pago' &&
+          (paymentOrderProposal ||
+            paymentOrderPreviewError ||
+            paymentOrderPreviewing) ? (
             <PaymentOrderProposalView
               key={paymentOrderPreviewKey}
               proposal={paymentOrderProposal}
               error={paymentOrderPreviewError}
               busy={paymentOrderPreviewing}
-              existingCount={finance.snapshot.paymentInstruments.length}
+              existingCount={activeInstrumentCount(
+                finance.snapshot.paymentInstruments,
+              )}
+              requiresReason={replacementRequiresReason(
+                finance.persistedSnapshot,
+              )}
               onApply={applyPaymentOrder}
               reason={finance.reason}
+              onReasonChange={finance.setReason}
             />
           ) : null}
           {values.tipo === 'orden_pago' && paymentOrderBackup ? (
-            <Button type="button" variant="outline" onClick={restorePaymentOrderBackup}>Restaurar medios anteriores</Button>
+            <Button
+              id="payment-order-restore"
+              type="button"
+              variant="outline"
+              onClick={restorePaymentOrderBackup}
+            >
+              Restaurar medios anteriores
+            </Button>
           ) : null}
-          <DocumentDetailsSection
-            values={values}
-            changeField={changeField}
-            errors={errors}
-            equipment={equipment}
-            equipmentLabel={equipmentLabel}
-            duplicate={duplicate}
-          />
+          {typeChosen ? (
+            <DocumentDetailsSection
+              values={values}
+              changeField={changeField}
+              errors={errors}
+              equipment={equipment}
+              equipmentLabel={equipmentLabel}
+              duplicate={duplicate}
+            />
+          ) : null}
           {values.tipo === 'remito' ? (
             <DeliveryNoteInvoiceSection {...form} />
           ) : null}
-          {!quote && clientBudgets.length ? (
+          {typeChosen && !quote && clientBudgets.length ? (
             <LinkedBudgetsSection
               clientBudgets={clientBudgets}
               selectedBudgetIds={selectedBudgetIds}
@@ -154,22 +205,33 @@ export function DocumentForm(props: DocumentFormProps) {
           ) : null}
           {values.tipo === 'factura' ? (
             <>
-              <InvoiceDeliveryNotesSection
-                availableDeliveryNotes={availableDeliveryNotes}
-                deliveryNotes={deliveryNotes}
-                setDeliveryNotes={setDeliveryNotes}
-              />
-              <InvoiceAllocationsSection
-                finance={finance}
-                context={context}
-                selectedBudgetIds={selectedBudgetIds}
-                total={values.monto}
-                isNew={!document}
-                errors={errors}
-                invoiceBudget={form.invoiceBudget}
-                assignTotal={form.assignInvoiceTotal}
-                setAssignTotal={form.setAssignInvoiceTotal}
-              />
+              {deliveryNotesMode === 'hidden' ? null : (
+                <InvoiceDeliveryNotesSection
+                  availableDeliveryNotes={
+                    deliveryNotesMode === 'unlink'
+                      ? availableDeliveryNotes.filter((item) =>
+                          linkedDeliveryNotes.includes(item.id),
+                        )
+                      : availableDeliveryNotes
+                  }
+                  deliveryNotes={deliveryNotes}
+                  setDeliveryNotes={setDeliveryNotes}
+                  creditNote={deliveryNotesMode === 'unlink'}
+                />
+              )}
+              {isCreditNote(values) ? null : (
+                <InvoiceAllocationsSection
+                  finance={finance}
+                  context={context}
+                  selectedBudgetIds={selectedBudgetIds}
+                  total={values.monto}
+                  isNew={!document}
+                  errors={errors}
+                  invoiceBudget={form.invoiceBudget}
+                  assignTotal={form.assignInvoiceTotal}
+                  setAssignTotal={form.setAssignInvoiceTotal}
+                />
+              )}
             </>
           ) : null}
           {values.tipo === 'orden_pago' ? (
@@ -191,6 +253,7 @@ export function DocumentForm(props: DocumentFormProps) {
               </Card>
               <PaymentInstrumentsSection
                 finance={finance}
+                total={values.monto}
                 persistedIds={finance.persistedInstruments}
                 onStatus={changeStatus}
                 errors={statusErrors}

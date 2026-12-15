@@ -19,9 +19,10 @@ export type PaymentOrderProposal = {
 
 const ARGENTINE_AMOUNT = String.raw`(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}`
 const ENGLISH_AMOUNT = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}`
-const EFFECTIVE_DATE_WARNING =
-  'Confirmá la fecha efectiva de las retenciones antes de guardar.'
-const TOTAL_WARNING =
+const WITHHOLDING_DATE_WARNING =
+  'Revisá la fecha de cada retención antes de cargar los datos.'
+/** La vista lo reemplaza por la diferencia exacta entre los medios leídos y el total impreso. */
+export const TOTAL_WARNING =
   'La suma de los medios de pago difiere del total de la orden.'
 
 function parsePrintedAmount(
@@ -209,7 +210,7 @@ function reconcile(proposal: PaymentOrderProposal): PaymentOrderProposal {
   if (
     proposal.instruments.some((instrument) => instrument.kind === 'withholding')
   )
-    warnings.push(EFFECTIVE_DATE_WARNING)
+    warnings.push(WITHHOLDING_DATE_WARNING)
 
   const totalCents = parseDecimalCents(proposal.total)!
   const instrumentCents = sumCents(

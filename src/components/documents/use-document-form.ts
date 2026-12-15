@@ -14,13 +14,19 @@ import {
 import type { UploadedFile } from '@/lib/documents/service'
 import { useRouter } from 'next/navigation'
 import { useCallback, useRef, useState, useTransition } from 'react'
+import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 
 import {
+  creditNoteDeliveryNotes,
+  documentEntryNotes,
+  documentEntryTitle,
+  documentTypeErrors,
   EMPTY_DOCUMENT_CONTEXT,
   initialDeliveryNotes,
   initialDocumentValues,
   invoiceCoversBudgets,
+  isCreditNote,
   matchingDeliveryNoteInvoices,
   sameIds,
   type DocumentFormValues,
@@ -30,7 +36,11 @@ import { useDocumentFinance } from './use-document-finance'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
 import { parseAmountCents } from '@/lib/finance/amounts'
 import type { PaymentOrderProposal } from '@/lib/documents/payment-order-extraction'
-import { applyPaymentOrderProposal } from './payment-order-proposal-model'
+import {
+  applyPaymentOrderProposal,
+  replacementRequiresReason,
+} from './payment-order-proposal-model'
+import { paymentAllocationBudgetErrors } from './document-finance-model'
 
 export type InstrumentStatusError = { message: string } | { settledOn: string }
 
@@ -65,10 +75,18 @@ export function useDocumentForm(props: DocumentFormProps) {
   const [loading, setLoading] = useState(false)
   const contextRequest = useRef(0)
   const [values, setValues] = useState(() => initialDocumentValues(props))
+  // La entrada fija presupuesto y tipo: se muestra un encabezado y «Cambiar» vuelve a mostrar la tarjeta.
+  const [entryTitle] = useState(() => documentEntryTitle(props))
+  const [entryNotes] = useState(() => documentEntryNotes(props))
+  const [changingEntry, setChangingEntry] = useState(false)
+  const showBudgetType = !entryTitle || changingEntry
   const [originalDeliveryNotes] = useState(() => initialDeliveryNotes(props))
   const [deliveryNotes, setDeliveryNotes] = useState(originalDeliveryNotes)
+  // En un alta, los iniciales son una preselección (?remito=), no remitos ya vinculados a la factura.
+  const linkedDeliveryNotes = document ? originalDeliveryNotes : []
   const [newFiles, setNewFiles] = useState<UploadedFile[]>([])
-  const [paymentOrderProposal, setPaymentOrderProposal] = useState<PaymentOrderProposal | null>(null)
+  const [paymentOrderProposal, setPaymentOrderProposal] =
+    useState<PaymentOrderProposal | null>(null)
   const [paymentOrderPreviewKey, setPaymentOrderPreviewKey] = useState('')
   const [paymentOrderPreviewError, setPaymentOrderPreviewError] = useState('')
   const [paymentOrderPreviewing, setPaymentOrderPreviewing] = useState(false)
@@ -84,8 +102,25 @@ export function useDocumentForm(props: DocumentFormProps) {
   const [uploading, setUploading] = useState(false)
   const [remove, setRemovedFileIds] = useState<string[]>([])
   const [message, setMessage] = useState('')
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [savedErrors, setSavedErrors] = useState<Record<string, string>>({})
+  // Tras un guardado frenado por destinos sin trabajo, se revisan en vivo: el error sigue a su fila al quitar
+  // destinos y se va al elegir el trabajo (o al volver a «Trabajo desconocido» en el heredado).
+  const [checkAllocationBudgets, setCheckAllocationBudgets] = useState(false)
   const finance = useDocumentFinance(props)
+  const errors =
+    checkAllocationBudgets && values.tipo === 'orden_pago'
+      ? {
+          ...savedErrors,
+          ...paymentAllocationBudgetErrors(
+            finance.snapshot.paymentAllocations,
+            finance.persistedAllocations,
+          ),
+        }
+      : savedErrors
+  function setErrors(next: Record<string, string>, checkBudgets = false) {
+    setSavedErrors(next)
+    setCheckAllocationBudgets(checkBudgets)
+  }
   const [assignInvoiceTotal, setAssignInvoiceTotal] = useState(true)
   const [statusPending, setStatusPending] = useState(false)
   const [statusErrors, setStatusErrors] = useState<
@@ -154,28 +189,51 @@ export function useDocumentForm(props: DocumentFormProps) {
       const request = ++proposalRequest.current
       setPaymentOrderProposal(null)
       setPaymentOrderPreviewError('')
-      const pdfs = files.filter((file) => file.nombre_original.toLowerCase().endsWith('.pdf'))
-      setPaymentOrderPreviewKey(pdfs.length === 1 && files.length === 1 ? pdfs[0].path : '')
-      if (values.tipo !== 'orden_pago' || pdfs.length !== 1 || files.length !== 1 || pendingList || !clientId) {
+      const pdfs = files.filter((file) =>
+        file.nombre_original.toLowerCase().endsWith('.pdf'),
+      )
+      setPaymentOrderPreviewKey(
+        pdfs.length === 1 && files.length === 1 ? pdfs[0].path : '',
+      )
+      if (
+        values.tipo !== 'orden_pago' ||
+        pdfs.length !== 1 ||
+        files.length !== 1 ||
+        pendingList ||
+        !clientId
+      ) {
         setPaymentOrderPreviewing(false)
         return
       }
       setPaymentOrderPreviewing(true)
-      void previewPaymentOrder({ clientId, path: pdfs[0].path }).then((result) => {
-        if (
-          request !== proposalRequest.current ||
-          currentType.current !== 'orden_pago' ||
-          currentClientId.current !== clientId ||
-          currentFiles.current.length !== 1 ||
-          currentFiles.current[0]?.path !== pdfs[0].path
-        ) return
-        if (result.ok) setPaymentOrderProposal(result.datos)
-        else setPaymentOrderPreviewError(result.message)
-      }).catch(() => {
-        if (request === proposalRequest.current && currentType.current === 'orden_pago' && currentClientId.current === clientId && currentFiles.current[0]?.path === pdfs[0].path) setPaymentOrderPreviewError('No se pudo leer el PDF. Podés cargar los datos manualmente.')
-      }).finally(() => {
-        if (request === proposalRequest.current) setPaymentOrderPreviewing(false)
-      })
+      void previewPaymentOrder({ clientId, path: pdfs[0].path })
+        .then((result) => {
+          if (
+            request !== proposalRequest.current ||
+            currentType.current !== 'orden_pago' ||
+            currentClientId.current !== clientId ||
+            currentFiles.current.length !== 1 ||
+            currentFiles.current[0]?.path !== pdfs[0].path
+          )
+            return
+          if (result.ok) setPaymentOrderProposal(result.datos)
+          else setPaymentOrderPreviewError(result.message)
+        })
+        .catch(() => {
+          if (
+            request === proposalRequest.current &&
+            currentType.current === 'orden_pago' &&
+            currentClientId.current === clientId &&
+            currentFiles.current[0]?.path === pdfs[0].path
+          )
+            setPaymentOrderPreviewError(
+              'No se pudo leer el PDF. Podés cargar los datos manualmente.',
+            )
+        })
+        .finally(() => {
+          if (request === proposalRequest.current)
+            setPaymentOrderPreviewing(false)
+        })
     },
     [clientId, values.tipo],
   )
@@ -206,12 +264,30 @@ export function useDocumentForm(props: DocumentFormProps) {
       setPaymentOrderPreviewKey('')
       if (value !== 'orden_pago') currentFiles.current = []
     }
+    if (isCreditNote({ ...values, [field]: value }) && !isCreditNote(values))
+      setDeliveryNotes((list) =>
+        creditNoteDeliveryNotes(list, linkedDeliveryNotes),
+      )
     setValues((previous) => ({ ...previous, [field]: value }))
+  }
+  function changeEntry() {
+    flushSync(() => setChangingEntry(true))
+    globalThis.document.getElementById('presupuesto')?.focus()
   }
   function applyPaymentOrder(dates: Record<number, string>, replace: boolean) {
     if (!paymentOrderProposal) return
+    // En una orden guardada, la base pide motivo si el reemplazo anula medios que ya cuentan.
+    if (
+      replace &&
+      replacementRequiresReason(finance.persistedSnapshot) &&
+      !finance.reason.trim()
+    )
+      return
     const instruments = applyPaymentOrderProposal(
-      paymentOrderProposal, dates, finance.snapshot.paymentInstruments, replace,
+      paymentOrderProposal,
+      dates,
+      finance.snapshot.paymentInstruments,
+      replace,
       () => crypto.randomUUID(),
     )
     if (!instruments) return
@@ -227,10 +303,17 @@ export function useDocumentForm(props: DocumentFormProps) {
     setValues((previous) => ({
       ...previous,
       numero: paymentOrderProposal.number,
-      ...(paymentOrderProposal.issuedOn ? { fecha: paymentOrderProposal.issuedOn } : {}),
+      ...(paymentOrderProposal.issuedOn
+        ? { fecha: paymentOrderProposal.issuedOn }
+        : {}),
       monto: paymentOrderProposal.total,
     }))
     setPaymentOrderProposal(null)
+    // La confirmación desaparece: el foco pasa a la forma de deshacer el reemplazo.
+    if (replace)
+      requestAnimationFrame(() =>
+        globalThis.document.getElementById('payment-order-restore')?.focus(),
+      )
   }
   function restorePaymentOrderBackup() {
     if (!paymentOrderBackup) return
@@ -371,6 +454,16 @@ export function useDocumentForm(props: DocumentFormProps) {
       !contextReady
     )
       return
+    const typeErrors = documentTypeErrors(values)
+    if (Object.keys(typeErrors).length) {
+      setMessage('Revisá los datos marcados')
+      setErrors(typeErrors)
+      // Sin tipo no hay encabezado de entrada: la tarjeta «Presupuesto y tipo» está a la vista.
+      globalThis.document
+        .querySelector<HTMLElement>('#tipo-documento [role="radio"]')
+        ?.focus()
+      return
+    }
     if (finance.replacedInstruments.size && !finance.reason.trim()) {
       const error =
         'Indicá el motivo del reemplazo del cheque antes de guardar.'
@@ -378,6 +471,27 @@ export function useDocumentForm(props: DocumentFormProps) {
       setErrors({ 'finance.correctionReason': error })
       globalThis.document.getElementById('financial-reason')?.focus()
       return
+    }
+    if (values.tipo === 'orden_pago') {
+      const allocations = finance.snapshot.paymentAllocations
+      const allocationErrors = paymentAllocationBudgetErrors(
+        allocations,
+        finance.persistedAllocations,
+      )
+      const first = allocations.findIndex(
+        (_, index) =>
+          `finance.paymentAllocations.${index}.budgetId` in allocationErrors,
+      )
+      if (first >= 0) {
+        setMessage('Revisá los datos marcados')
+        setErrors({}, true)
+        globalThis.document
+          .getElementById(
+            `payment-allocation-${allocations[first].id ?? first}-budget`,
+          )
+          ?.focus()
+        return
+      }
     }
     if (values.tipo === 'remito' && equipment.ambiguous) {
       setMessage(AMBIGUOUS_EQUIPMENT_MESSAGE)
@@ -406,10 +520,13 @@ export function useDocumentForm(props: DocumentFormProps) {
                 historicalSettledAmount: '0',
               }
             : undefined
+        const savedDeliveryNotes = isCreditNote(values)
+          ? creditNoteDeliveryNotes(deliveryNotes, linkedDeliveryNotes)
+          : deliveryNotes
         const replaceDeliveryNotes =
           values.tipo === 'factura' &&
           (document?.tipo !== 'factura' ||
-            !sameIds(deliveryNotes, originalDeliveryNotes))
+            !sameIds(savedDeliveryNotes, originalDeliveryNotes))
         const result = await saveDocument({
           id: document?.id,
           clientId,
@@ -420,7 +537,7 @@ export function useDocumentForm(props: DocumentFormProps) {
           },
           archivos: newFiles,
           quitar: remove,
-          ...(replaceDeliveryNotes ? { remitos: deliveryNotes } : {}),
+          ...(replaceDeliveryNotes ? { remitos: savedDeliveryNotes } : {}),
           ...(selectedInvoiceId ? { linkedInvoiceId: selectedInvoiceId } : {}),
           ...(values.tipo === 'orden_pago' || values.tipo === 'factura'
             ? {
@@ -428,6 +545,7 @@ export function useDocumentForm(props: DocumentFormProps) {
                   values.tipo,
                   values.monto,
                   defaultInvoiceAllocation,
+                  values.tipo_comprobante,
                 ),
                 ...(values.tipo === 'orden_pago'
                   ? { paymentCondition: finance.condition }
@@ -439,6 +557,9 @@ export function useDocumentForm(props: DocumentFormProps) {
         if (!result.ok) {
           setMessage(result.message)
           setErrors(result.errors ?? {})
+          // Los errores de presupuesto o tipo se ven en su tarjeta, aunque la entrada la hubiera ocultado.
+          if (result.errors?.budgets || result.errors?.['datos.tipo'])
+            setChangingEntry(true)
           return
         }
         toast.success(document ? 'Cambios guardados' : 'Documento guardado')
@@ -468,8 +589,13 @@ export function useDocumentForm(props: DocumentFormProps) {
     clientId,
     loading,
     values,
+    entryTitle,
+    entryNotes,
+    showBudgetType,
+    changeEntry,
     deliveryNotes,
     setDeliveryNotes,
+    linkedDeliveryNotes,
     linkedInvoice,
     selectableInvoices,
     selectedInvoiceId,

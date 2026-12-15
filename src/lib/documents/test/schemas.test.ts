@@ -184,7 +184,7 @@ describe('esquemaDocumento', () => {
 
   it('exige el tipo de documento', () => {
     expect(problemas({})).toEqual([
-      { path: ['tipo'], message: 'Elegí el tipo de documento' },
+      { path: ['tipo'], message: 'Elegí el tipo de documento.' },
     ])
   })
 

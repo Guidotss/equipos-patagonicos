@@ -1,14 +1,7 @@
 import type { PaymentInstrument } from '@/lib/finance/contracts'
-import { Pill, type TonePill } from '@/components/ui/pill'
+import { Pill } from '@/components/ui/pill'
 import { PaymentOrderStatus } from './payment-order-status'
 import { paymentOrderInstrumentRows } from './payment-order-instruments-model'
-
-function statusTone(status: string): TonePill {
-  if (status === 'Pendiente') return 'aviso'
-  if (status === 'Rechazado' || status === 'Anulado') return 'peligro'
-  if (status === 'Sin clasificar') return 'neutro'
-  return 'exito'
-}
 
 export function PaymentOrderInstruments({
   opId,
@@ -56,16 +49,14 @@ export function PaymentOrderInstruments({
                 </p>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <Pill tone={orderVoided ? 'neutro' : statusTone(row.status)}>
+                <Pill tone={orderVoided ? 'neutro' : row.tone}>
                   {row.status}
                 </Pill>
-                {[row.receivedDate, row.date, row.settledDate]
-                  .filter(Boolean)
-                  .map((date) => (
-                    <span key={date} className="text-xs text-muted-foreground">
-                      {date}
-                    </span>
-                  ))}
+                {[row.receivedDate, row.date].filter(Boolean).map((date) => (
+                  <span key={date} className="text-xs text-muted-foreground">
+                    {date}
+                  </span>
+                ))}
               </div>
               {row.canManage ? (
                 <PaymentOrderStatus

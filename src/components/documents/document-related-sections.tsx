@@ -1,12 +1,17 @@
 import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { numberDocument } from '@/lib/documents/screens'
 import { formatCurrency } from '@/lib/format/amounts'
 import { formatShortDate } from '@/lib/format/dates'
 import Link from 'next/link'
 
-import { changeList, type documentFormSelections } from './document-form-model'
+import {
+  changeList,
+  CREDIT_NOTE_DELIVERY_NOTES_NOTICE,
+  type documentFormSelections,
+} from './document-form-model'
 import type { DocumentFormState } from './use-document-form'
 
 type RelatedSelections = ReturnType<typeof documentFormSelections>
@@ -108,13 +113,28 @@ export function InvoiceDeliveryNotesSection({
   availableDeliveryNotes,
   deliveryNotes,
   setDeliveryNotes,
+  creditNote = false,
 }: Pick<RelatedSelections, 'availableDeliveryNotes'> &
-  Pick<DocumentFormState, 'deliveryNotes' | 'setDeliveryNotes'>) {
+  Pick<DocumentFormState, 'deliveryNotes' | 'setDeliveryNotes'> & {
+    /** Una NC que ya tenía remitos vinculados: solo se muestran esos, para destildarlos. */
+    creditNote?: boolean
+  }) {
   return (
     <Card
       titulo="Remitos que cubre"
-      descripcion="Elegí los remitos del cliente incluidos en esta factura."
+      descripcion={
+        creditNote
+          ? 'Remitos vinculados a esta nota de crédito.'
+          : 'Elegí los remitos del cliente incluidos en esta factura.'
+      }
     >
+      {creditNote ? (
+        <Alert>
+          <AlertDescription>
+            {CREDIT_NOTE_DELIVERY_NOTES_NOTICE}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <fieldset className="flex flex-col gap-2">
         <legend className="sr-only">Remitos que cubre</legend>
         {availableDeliveryNotes.length ? (

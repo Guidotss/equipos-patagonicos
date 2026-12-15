@@ -193,9 +193,9 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   const budgetHeader = page
     .locator('header')
     .filter({ has: page.getByRole('heading', { name: /Presupuesto N°/ }) })
-  await expect(
-    budgetHeader.getByText('Pendiente', { exact: true }),
-  ).toHaveClass(/bg-blue-100/)
+  await expect(budgetHeader.getByText('En curso', { exact: true })).toHaveClass(
+    /bg-blue-100/,
+  )
   await page
     .getByRole('link', { name: 'Agregar Orden de pago', exact: true })
     .click()
@@ -212,10 +212,23 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   await page.getByLabel('Nuevo medio').selectOption('cash')
   await page.getByRole('button', { name: 'Agregar medio' }).click()
   await page.getByLabel('Importe', { exact: true }).first().fill('100,00')
-  await page.getByLabel('Fecha efectiva').fill('2024-06-20')
+  await page.getByLabel('Fecha de acreditación').fill('2024-06-20')
+  await expect(
+    page.getByText('Medios: $ 100,00 de $ 120,00 · faltan $ 20,00'),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Agregar destino' }).click()
   await page.getByLabel('Trabajo', { exact: true }).selectOption(budgetId)
   await page.getByLabel('Importe', { exact: true }).last().fill('100,00')
+  // Panel de totales de la orden: lo acreditado y retenido, aparte de lo que está por acreditar.
+  await expect(
+    page.getByText('Monto de la orden: $ 120,00', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Acreditado y retenido: $ 100,00', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Por acreditar: $ 0,00', { exact: true }),
+  ).toBeVisible()
   await page.setViewportSize({ width: 1200, height: 805 })
   await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => window.scrollTo(0, 0))
@@ -233,7 +246,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   await page.setViewportSize({ width: 1200, height: 805 })
   await page.getByRole('button', { name: 'Guardar documento' }).click()
   await expect(page.getByRole('alert').first()).toContainText(
-    'Los medios no anulados deben sumar',
+    'Los medios de pago tienen que sumar el monto de la orden de pago.',
   )
   await expect(page.getByLabel('Monto de la orden de pago')).toHaveValue(
     '$ 120,00',
@@ -242,11 +255,14 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   const orderAmount = page.getByLabel('Monto de la orden de pago')
   await orderAmount.fill('100,00')
   await expect(orderAmount).toHaveValue('100,00')
+  await expect(
+    page.getByText('Medios: $ 100,00 de $ 100,00 · coinciden'),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Guardar documento' }).click()
   await expect(page).toHaveURL(new RegExp(`/presupuestos/${budgetId}$`))
-  await expect(
-    budgetHeader.getByText('Pendiente', { exact: true }),
-  ).toHaveClass(/bg-amber-100/)
+  await expect(budgetHeader.getByText('En curso', { exact: true })).toHaveClass(
+    /bg-amber-100/,
+  )
   const records = await withBase(
     async (db) =>
       (
@@ -306,7 +322,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   await expect(page.getByLabel('Monto de la orden de pago')).toHaveValue(
     '$ 100,00',
   )
-  await page.getByRole('button', { name: 'Aplicar anticipo' }).click()
+  await page.getByRole('button', { name: 'Aplicar a una factura' }).click()
   await page.getByLabel('Factura (opcional)').selectOption(invoiceId)
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({
@@ -356,9 +372,9 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   await invoiceRow.getByRole('button', { name: 'Anular', exact: true }).click()
   await invoiceRow.getByLabel('Motivo').fill('Factura reemplazada')
   await invoiceRow.getByRole('button', { name: 'Confirmar anulación' }).click()
-  await expect(
-    budgetHeader.getByText('Pendiente', { exact: true }),
-  ).toHaveClass(/bg-amber-100/)
+  await expect(budgetHeader.getByText('En curso', { exact: true })).toHaveClass(
+    /bg-amber-100/,
+  )
   await page.getByRole('link', { name: 'Agregar Factura', exact: true }).click()
   await page.getByLabel('Número (opcional)').fill('FA-REEMPLAZO')
   await page.getByLabel('Monto total con IVA').fill('100')
@@ -405,7 +421,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
     animations: 'disabled',
   })
   await page.setViewportSize({ width: 1200, height: 805 })
-  await page.getByRole('button', { name: 'Aplicar anticipo' }).click()
+  await page.getByRole('button', { name: 'Aplicar a una factura' }).click()
   await page.getByLabel('Factura (opcional)').selectOption(replacementId)
   await page
     .getByLabel('Motivo (cuando corresponda)')
@@ -460,7 +476,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   for (const [index, value] of ['40', '40', '40', '20'].entries())
     await page.getByLabel('Importe', { exact: true }).nth(index).fill(value)
   await page.getByLabel('Referencia').nth(2).fill('CHEQUE-LISTA')
-  await page.getByLabel('Fecha efectiva').fill('2024-06-20')
+  await page.getByLabel('Fecha de la retención').fill('2024-06-20')
   for (const [index, value] of ['40', '40', '40', '20'].entries()) {
     await page.getByRole('button', { name: 'Agregar destino' }).click()
     await page
@@ -500,11 +516,11 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   await staleBudgetPage.setViewportSize({ width: 390, height: 844 })
   await staleBudgetPage.goto(page.url())
   await listCheck.getByRole('button', { name: 'Acreditar' }).click()
-  await listCheck.getByLabel('Fecha efectiva de cobro').fill('2024-06-20')
+  await listCheck.getByLabel('Fecha de acreditación').fill('2024-06-20')
   await listCheck
     .getByRole('button', { name: 'Confirmar acreditación' })
     .click()
-  await expect(listCheck).toContainText('Acreditado')
+  await expect(listCheck).toContainText('Acreditado 20/06/2024')
   await expect(
     listCheck.getByRole('button', { name: 'Acreditar' }),
   ).toHaveCount(0)
@@ -516,7 +532,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
     .filter({ hasNotText: 'CHEQUE-LISTA' })
     .first()
   await staleInstrument.getByRole('button', { name: 'Acreditar' }).click()
-  await staleInstrument.getByLabel('Fecha efectiva de cobro').fill('2024-06-20')
+  await staleInstrument.getByLabel('Fecha de acreditación').fill('2024-06-20')
   await staleInstrument
     .getByRole('button', { name: 'Confirmar acreditación' })
     .click()
@@ -546,7 +562,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   ).toBeVisible()
   const checkRows = page
     .locator('div.grid')
-    .filter({ has: page.getByLabel('Fecha de acreditación') })
+    .filter({ has: page.getByRole('button', { name: 'Acreditar cheque' }) })
   await expect(checkRows).toHaveCount(2)
   const firstId = await checkRows
     .first()
@@ -690,7 +706,9 @@ test('distribuye una factura de forma desigual entre trabajos y grúas', async (
       .selectOption(equipment)
     await page.getByLabel('Importe', { exact: true }).nth(index).fill(amount)
   }
-  await expect(page.getByText('Sin distribuir: $ 0,00')).toBeVisible()
+  await expect(
+    page.getByText('Distribuido: $ 1.000,00 de $ 1.000,00 · completo'),
+  ).toBeVisible()
   await page.setViewportSize({ width: 1200, height: 805 })
   await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => window.scrollTo(0, 0))
@@ -815,7 +833,7 @@ test('conserva la evidencia histórica y explica el anticipo al anular la factur
   await expect(equipment).toBeEnabled()
   await page.unroute(scripts, pauseHydration)
   await expect(equipment).toHaveValue('unknown')
-  await expect(page.getByLabel('Cancelación histórica atribuida')).toHaveValue(
+  await expect(page.getByLabel('Cobro anterior al sistema')).toHaveValue(
     '100.00',
   )
   await equipment.selectOption(equipmentIds[1])
@@ -854,7 +872,7 @@ test('conserva la evidencia histórica y explica el anticipo al anular la factur
   await invoiceRow.getByRole('button', { name: 'Confirmar anulación' }).click()
   const summary = page.getByRole('region', { name: 'Resumen financiero' })
   await expect(summary).toContainText(
-    'cancelaciones históricas de facturas anuladas',
+    'cobros anteriores al sistema que estaban en una factura anulada',
   )
   await expect(
     summary.getByRole('link', { name: 'FA-HISTORICA' }),
@@ -953,7 +971,7 @@ test('recupera la capacidad propia y reemplaza un cheque rechazado conservando e
   }
   await page.getByLabel('Importe', { exact: true }).nth(0).fill('60')
   await page.getByLabel('Importe', { exact: true }).nth(1).fill('40')
-  await page.getByLabel('Fecha efectiva').fill('2024-06-20')
+  await page.getByLabel('Fecha de acreditación').fill('2024-06-20')
   await page.getByLabel('Referencia').fill('CH-REEMPLAZO')
   await page.getByLabel('Banco').fill('Banco original')
   await page.getByLabel('Fecha de recepción').fill('2024-06-10')
@@ -1068,7 +1086,7 @@ test('recupera la capacidad propia y reemplaza un cheque rechazado conservando e
   await attach('comprobante-reemplazo.pdf')
   await page.getByLabel('Medio de reemplazo').selectOption('cash')
   await page.getByRole('button', { name: 'Reemplazar cheque' }).click()
-  await page.getByLabel('Fecha efectiva').last().fill('2024-06-21')
+  await page.getByLabel('Fecha de acreditación').last().fill('2024-06-21')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
   await expect(page.getByRole('alert').first()).toContainText(
     'Indicá el motivo del reemplazo',

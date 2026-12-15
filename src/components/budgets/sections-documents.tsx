@@ -6,17 +6,20 @@ import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/pill'
 import { DOCUMENT_TYPES, type DocumentType } from '@/lib/documents/schemas'
 import {
-  STATUSES_COBRO,
   numberDocument,
   type FileDocument,
   type Document,
   type Invoice,
 } from '@/lib/documents/screens'
 import { formatCurrency } from '@/lib/format/amounts'
-import { formatFinancialAmount, parseDecimalCents } from '@/lib/finance/amounts'
 import { formatShortDate } from '@/lib/format/dates'
 import type { FinanceByDocument } from '@/lib/finance/contracts'
 import { PaymentOrderInstruments } from './payment-order-instruments'
+import {
+  canRegisterPayment,
+  collectionStatusPill,
+  documentSummaryLine,
+} from './sections-documents-model'
 
 const TITULOS: Record<DocumentType, string> = {
   orden_compra: 'Órdenes de compra',
@@ -80,6 +83,9 @@ export function SectionsDocuments({
                   const pagos = aplicaciones.filter(
                     (item) => item.op_id === document.id,
                   )
+                  const collection = invoice?.estado_cobro
+                    ? collectionStatusPill(invoice.estado_cobro)
+                    : null
                   return (
                     <li
                       key={document.id}
@@ -107,17 +113,9 @@ export function SectionsDocuments({
                             </Link>
                             {document.deleted_at ? (
                               <Pill>Anulado</Pill>
-                            ) : invoice?.estado_cobro ? (
-                              <Pill
-                                tone={
-                                  invoice.estado_cobro === 'cobrada'
-                                    ? 'exito'
-                                    : invoice.estado_cobro === 'parcial'
-                                      ? 'info'
-                                      : 'aviso'
-                                }
-                              >
-                                {STATUSES_COBRO[invoice.estado_cobro]}
+                            ) : collection ? (
+                              <Pill tone={collection.tone}>
+                                {collection.text}
                               </Pill>
                             ) : tipo === 'remito' ? (
                               <Pill tone={linkedInvoice ? 'exito' : 'aviso'}>
@@ -148,18 +146,7 @@ export function SectionsDocuments({
                             </div>
                           ) : (
                             <p className="text-sm text-muted-foreground">
-                              {document.fecha
-                                ? formatShortDate(document.fecha)
-                                : 'Sin fecha'}
-                              {document.monto
-                                ? ` · ${tipo === 'factura' ? 'Total ' : ''}${formatCurrency(document.monto)}`
-                                : ''}
-                              {invoice
-                                ? ` · ${invoice.exact_balance == null ? 'Saldo por determinar' : `Saldo ${formatFinancialAmount(invoice.exact_balance)}`}`
-                                : ''}
-                              {document.fecha_vencimiento
-                                ? ` · Vence ${formatShortDate(document.fecha_vencimiento)}`
-                                : ''}
+                              {documentSummaryLine(document, invoice)}
                             </p>
                           )}
                           {document.periodo_desde || document.periodo_hasta ? (
@@ -176,8 +163,8 @@ export function SectionsDocuments({
                           ) : null}
                           {pagos.length ? (
                             <p className="text-xs text-muted-foreground">
-                              Destino declarado (puede incluir importes
-                              pendientes):{' '}
+                              Facturas que paga (incluye importes por
+                              acreditar):{' '}
                               {pagos
                                 .map((pago) => {
                                   const item = documentos.find(
@@ -250,9 +237,7 @@ export function SectionsDocuments({
                                   </Link>
                                 </Button>
                               ) : null}
-                              {invoice?.exact_balance != null &&
-                              parseDecimalCents(invoice.exact_balance)! >
-                                BigInt(0) &&
+                              {canRegisterPayment(document, invoice) &&
                               !anulados ? (
                                 <Button variant="outline" size="sm" asChild>
                                   <Link

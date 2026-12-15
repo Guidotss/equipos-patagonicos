@@ -61,12 +61,13 @@ export default async function NewDocumentPage({
           : original.updated_at,
     }
   }
-  const tipo = quote
+  // Sin `tipo` en la entrada no hay tipo por defecto: se elige en el formulario.
+  const tipo: DocumentType | undefined = quote
     ? 'orden_compra'
     : typeof consulta.tipo === 'string' &&
         Object.hasOwn(DOCUMENT_TYPES, consulta.tipo)
       ? (consulta.tipo as DocumentType)
-      : 'remito'
+      : undefined
   const contexto = budget
     ? await contextoDocument(supabase, budget.cliente_id)
     : undefined
@@ -84,7 +85,10 @@ export default async function NewDocumentPage({
           descripcion={
             quote
               ? `Cotización N° ${budget!.numero} · ${budget!.cliente_razon_social}`
-              : 'Elegí un presupuesto y adjuntá los documentos del cliente.'
+              : budget && tipo
+                ? // El cliente va en el encabezado del formulario: «Cambiar» permite elegir el presupuesto de otro.
+                  'Completá los datos y adjuntá los documentos del cliente.'
+                : 'Elegí un presupuesto y adjuntá los documentos del cliente.'
           }
         />
         <DocumentForm

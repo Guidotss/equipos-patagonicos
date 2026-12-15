@@ -20,6 +20,7 @@ import {
   changeDocumentLifecycle,
   changePaymentStatus,
 } from '@/lib/finance/service'
+import { financialErrorMessage } from '@/lib/finance/messages'
 import { EQUIPMENT_REVENUE_PATH } from '@/lib/finance/report'
 import {
   documentLifecycleSchema,
@@ -27,10 +28,11 @@ import {
 } from '@/lib/finance/schemas'
 import { createClient } from '@/lib/supabase/server'
 
+/** Las reglas financieras de la base llegan con el texto del glosario (financialErrorMessage). */
 function fallo(error: unknown): Result<never> {
   unstable_rethrow(error)
   if (error instanceof ErrorDocument || error instanceof ErrorQuote)
-    return { ok: false, message: error.message }
+    return { ok: false, message: financialErrorMessage(error.message) }
   if (
     typeof error === 'object' &&
     error &&
@@ -39,7 +41,9 @@ function fallo(error: unknown): Result<never> {
   ) {
     return {
       ok: false,
-      message: databaseErrorMessage(error as { code: string; message: string }),
+      message: financialErrorMessage(
+        databaseErrorMessage(error as { code: string; message: string }),
+      ),
     }
   }
   console.error(error)

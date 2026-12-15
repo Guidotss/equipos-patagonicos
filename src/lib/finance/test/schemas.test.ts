@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { schemaFinance } from '.././schemas'
+import { paymentStatusActionSchema, schemaFinance } from '.././schemas'
 
 const id = 'a26362c7-b6e2-4ba2-bcaa-555555555555'
 const check = {
@@ -81,5 +81,41 @@ describe('distribuciones financieras', () => {
         ],
       }).success,
     ).toBe(false)
+  })
+  it('pide la fecha con el nombre del glosario: de acreditación o de la retención', () => {
+    const messages = (instrument: Record<string, unknown>) =>
+      schemaFinance
+        .safeParse({ paymentInstruments: [instrument] })
+        .error?.issues.map((issue) => issue.message)
+    expect(
+      messages({ ...check, kind: 'cash', status: 'confirmed', dueOn: null }),
+    ).toEqual(['Indicá una fecha de acreditación válida, que no sea futura.'])
+    expect(
+      messages({
+        ...check,
+        kind: 'withholding',
+        status: 'confirmed',
+        dueOn: null,
+        settledOn: '2999-01-01',
+      }),
+    ).toEqual(['Indicá una fecha válida para la retención, que no sea futura.'])
+    expect(
+      paymentStatusActionSchema
+        .safeParse({
+          opId: id,
+          instrumentId: id,
+          expectedVersion: 1,
+          status: 'cleared',
+          settledOn: null,
+        })
+        .error?.issues.map((issue) => issue.message),
+    ).toEqual(['Indicá una fecha de acreditación válida, que no sea futura.'])
+    expect(
+      messages({
+        ...check,
+        kind: 'legacy_unidentified',
+        status: 'legacy_recognized',
+      }),
+    ).toEqual(['Un cobro anterior al sistema no lleva fechas'])
   })
 })

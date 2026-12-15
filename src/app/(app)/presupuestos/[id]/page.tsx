@@ -17,6 +17,7 @@ import { historicalAdvances } from '@/lib/finance/historical-advances'
 import { createClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/validation'
 import { withBudgetSubjects } from '@/lib/budgets/subjects'
+import { isPaymentOnlyUnresolved } from '@/lib/budgets/balance'
 
 export const metadata: Metadata = { title: 'Presupuesto' }
 export default async function BudgetPage({
@@ -142,11 +143,7 @@ export default async function BudgetPage({
           unallocatedPaymentAmount={String(
             budget.linked_unallocated_instrument_amount,
           )}
-          paymentOnlyUnresolved={
-            (budget.linked_unallocated_instrument_count ?? 0) > 0 &&
-            (budget.linked_unallocated_invoice_count ?? 0) === 0 &&
-            (budget.linked_unallocated_payment_count ?? 0) === 0
-          }
+          paymentOnlyUnresolved={isPaymentOnlyUnresolved(budget)}
           documents={unresolvedDocuments(documentos, contexto)}
           historicalAdvances={historicalAdvances(contexto, id)}
         />

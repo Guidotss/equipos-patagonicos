@@ -99,6 +99,8 @@ export function useDocumentFinance({
   }
   return {
     snapshot,
+    /** Lo guardado, contra lo que la base compara para pedir motivo (se actualiza al cambiar un estado). */
+    persistedSnapshot: baseline.snapshot,
     version,
     reason,
     condition,
@@ -120,6 +122,7 @@ export function useDocumentFinance({
       type: string,
       total: string,
       defaultInvoiceAllocation?: InvoiceAllocation,
+      invoiceType?: string,
     ) =>
       financeInput(
         type,
@@ -129,6 +132,7 @@ export function useDocumentFinance({
         version,
         reason,
         total,
+        invoiceType,
       ),
   }
 }

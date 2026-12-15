@@ -7,6 +7,7 @@ import {
 } from '@/lib/finance/amounts'
 import type { Document } from '@/lib/documents/screens'
 import type { HistoricalAdvance } from '@/lib/finance/historical-advances'
+import { unresolvedBalanceText } from '@/lib/budgets/balance'
 
 type FinancialSummaryProps = {
   billed: string
@@ -54,7 +55,7 @@ export function FinancialSummary({
           value={cancelled}
           detail={
             parseAggregateCents(advances) > BigInt(0)
-              ? 'Incluye anticipos'
+              ? 'Incluye pagos sin factura'
               : undefined
           }
         />
@@ -67,9 +68,7 @@ export function FinancialSummary({
             data-testid="saldo-presupuesto"
           >
             {balance === null
-              ? paymentOnlyUnresolved
-                ? 'Pago pendiente de aplicar'
-                : 'Saldo pendiente de distribución'
+              ? unresolvedBalanceText(paymentOnlyUnresolved)
               : formatFinancialAmount(credit ? balance.slice(1) : balance)}
           </p>
         </div>
@@ -78,19 +77,18 @@ export function FinancialSummary({
         <SummaryLine label="Dinero acreditado" value={credited} />
         <SummaryLine label="Retenciones" value={withheld} />
         {parseAggregateCents(legacy) > BigInt(0) ? (
-          <SummaryLine
-            label="Cancelaciones anteriores sin medio identificado"
-            value={legacy}
-          />
+          <SummaryLine label="Cobros anteriores al sistema" value={legacy} />
         ) : null}
       </dl>
       <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-x-6 gap-y-2 border-t pt-4 text-sm">
-        <SummaryLine label="Anticipos sin aplicar" value={advances} />
-        <SummaryLine label="Pagos pendientes" value={pendingChecks} />
+        <SummaryLine label="Pagos sin factura" value={advances} />
+        <SummaryLine label="Por acreditar" value={pendingChecks} />
       </dl>
       {historicalAdvances.length ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Los anticipos incluyen cancelaciones históricas de facturas anuladas:{' '}
+          {historicalAdvances.length === 1
+            ? 'Los pagos sin factura incluyen cobros anteriores al sistema que estaban en una factura anulada: '
+            : 'Los pagos sin factura incluyen cobros anteriores al sistema que estaban en facturas anuladas: '}
           {historicalAdvances.map(({ document, amount }, index) => (
             <span key={document.id}>
               {index ? ', ' : ''}
@@ -103,14 +101,17 @@ export function FinancialSummary({
               ({formatFinancialAmount(amount)})
             </span>
           ))}
-          . Revisá el comprobante para restaurarlo.
+          .{' '}
+          {historicalAdvances.length === 1
+            ? 'Restaurala para volver a aplicarlos.'
+            : 'Restauralas para volver a aplicarlos.'}
         </p>
       ) : null}
       {balance === null ? (
         <p className="mt-4 text-sm text-muted-foreground">
           {paymentOnlyUnresolved
-            ? `Hay ${formatFinancialAmount(unallocatedPaymentAmount)} de medios de pago sin aplicar. Completá “Aplicación del cobro” en la orden de pago vinculada: `
-            : 'Revisá la distribución de las facturas y órdenes de pago vinculadas: '}
+            ? `Hay ${formatFinancialAmount(unallocatedPaymentAmount)} de medios de pago sin asignar a un trabajo. Completá “Destino del cobro” en ${unresolved.length > 1 ? 'las órdenes de pago' : 'la orden de pago'}: `
+            : 'Revisá la distribución de las facturas y el destino del cobro de las órdenes de pago: '}
           {unresolved.map((document, index) => (
             <span key={document.id}>
               {index ? ', ' : ''}

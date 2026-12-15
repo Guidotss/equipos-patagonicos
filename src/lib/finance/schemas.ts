@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isDate } from '@/lib/format/dates'
 import { todayArgentina } from '@/lib/format/dates'
 import { parseDecimalCents } from './amounts'
+import { SETTLED_ON_DATE_ERROR, WITHHOLDING_DATE_ERROR } from './labels'
 
 export const decimalAmountSchema = z
   .string()
@@ -47,7 +48,8 @@ export const invoiceAllocationSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['historicalSettledAmount'],
-        message: 'El cobro histórico no puede superar la parte facturada',
+        message:
+          'El cobro anterior al sistema no puede superar la parte facturada',
       })
     }
   })
@@ -73,6 +75,7 @@ function validateSettlement(
   status: string,
   settledOn: string | null,
   ctx: z.RefinementCtx,
+  kind?: string,
 ) {
   if (
     (['confirmed', 'cleared'].includes(status) && settledOn === null) ||
@@ -88,7 +91,8 @@ function validateSettlement(
     ctx.addIssue({
       code: 'custom',
       path: ['settledOn'],
-      message: 'Indicá una fecha efectiva de cobro válida, que no sea futura',
+      message:
+        kind === 'withholding' ? WITHHOLDING_DATE_ERROR : SETTLED_ON_DATE_ERROR,
     })
   }
 }
@@ -121,7 +125,7 @@ export const paymentInstrumentSchema = z
         path: ['status'],
         message: 'El estado no corresponde al medio de pago',
       })
-    validateSettlement(entry.status, entry.settledOn, ctx)
+    validateSettlement(entry.status, entry.settledOn, ctx, entry.kind)
     if (
       entry.kind === 'transfer' &&
       entry.status === 'pending' &&
@@ -142,7 +146,7 @@ export const paymentInstrumentSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['receivedOn'],
-        message: 'El medio heredado sin identificar no acredita fechas',
+        message: 'Un cobro anterior al sistema no lleva fechas',
       })
     }
   })

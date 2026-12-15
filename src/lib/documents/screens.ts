@@ -175,11 +175,11 @@ export type DocumentContext = {
 }
 
 export const STATUSES_COBRO: Record<string, string> = {
-  pendiente: 'Pendiente de cobro',
+  pendiente: 'Por cobrar',
   parcial: 'Parcial',
   vencida: 'Vencida',
-  cobrada: 'Cobrada',
-  no_aplica: 'No aplica',
+  cobrada: 'Cancelada',
+  no_aplica: 'No resta saldo',
 }
 export function numberDocument(
   document: Pick<Document, 'numero' | 'tipo_comprobante'>,

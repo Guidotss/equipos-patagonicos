@@ -17,40 +17,11 @@ import { formatFinancialAmount } from '@/lib/finance/amounts'
 import type { PendingHome, ResumenHome } from '@/lib/home/queries'
 import {
   antiguedadCobranza,
+  pendingAction,
   QUEUES_HOME,
   vencimientoPending,
   type QueueHome,
 } from '@/lib/home/model'
-
-function actionPending(row: PendingHome, cola: QueueHome) {
-  const budget = `/presupuestos/${row.presupuesto_id}`
-  switch (cola) {
-    case 'seguimiento':
-      return { href: `/cotizaciones/${row.id}`, texto: 'Registrar respuesta' }
-    case 'falta_oc':
-      return { href: `${budget}?nuevo=orden_compra`, texto: 'Cargar OC' }
-    case 'para_facturar':
-      return {
-        href: row.presupuesto_id
-          ? `${budget}?nuevo=factura&remito=${row.id}`
-          : `/documentos/${row.id}`,
-        texto: row.presupuesto_id
-          ? row.canLinkInvoice
-            ? 'Nueva factura'
-            : 'Facturar'
-          : 'Ver remito',
-      }
-    case 'cobranzas':
-      return {
-        href: row.presupuesto_id
-          ? `${budget}?nuevo=orden_pago&factura=${row.id}`
-          : `/documentos/${row.id}`,
-        texto: row.presupuesto_id ? 'Registrar pago' : 'Ver factura',
-      }
-    case 'actualizacion':
-      return { href: `/cotizaciones/${row.id}`, texto: 'Actualizar' }
-  }
-}
 
 function DetailPending({
   fila: row,
@@ -183,7 +154,7 @@ export function QueueHome({
           {cola === 'cobranzas' ? (
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-1">
               <p className="text-xs text-muted-foreground">
-                Pendiente de cobro
+                Facturas por cobrar
               </p>
               <p
                 className="text-2xl font-semibold tracking-tight tabular-nums"
@@ -198,7 +169,7 @@ export function QueueHome({
           {rows.length ? (
             <ul className="flex flex-col divide-y">
               {rows.map((row) => {
-                const accion = actionPending(row, cola)
+                const accion = pendingAction(row, cola)
                 const href =
                   cola === 'seguimiento' || cola === 'actualizacion'
                     ? `/cotizaciones/${row.id}`

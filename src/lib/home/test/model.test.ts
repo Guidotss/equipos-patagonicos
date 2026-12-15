@@ -3,6 +3,7 @@ import {
   antiguedadCobranza,
   isQueueHome,
   pageValid,
+  pendingAction,
   vencimientoPending,
 } from '.././model'
 
@@ -43,5 +44,33 @@ describe('pendientes de Inicio', () => {
       1, 1, 1, 1, 1,
     ])
     expect(pageValid('20')).toBe(20)
+  })
+
+  it('las acciones que cargan un documento bajan hasta el formulario de la ficha', () => {
+    const row = { id: 'doc-1', presupuesto_id: 'pres-1', canLinkInvoice: false }
+    expect(pendingAction(row, 'falta_oc')).toEqual({
+      href: '/presupuestos/pres-1?nuevo=orden_compra#nuevo-documento',
+      texto: 'Cargar OC',
+    })
+    expect(pendingAction(row, 'para_facturar')).toEqual({
+      href: '/presupuestos/pres-1?nuevo=factura&remito=doc-1#nuevo-documento',
+      texto: 'Facturar',
+    })
+    expect(
+      pendingAction({ ...row, canLinkInvoice: true }, 'para_facturar').texto,
+    ).toBe('Nueva factura')
+    expect(pendingAction(row, 'cobranzas')).toEqual({
+      href: '/presupuestos/pres-1?nuevo=orden_pago&factura=doc-1#nuevo-documento',
+      texto: 'Registrar pago',
+    })
+    const withoutBudget = { ...row, presupuesto_id: null }
+    expect(pendingAction(withoutBudget, 'para_facturar')).toEqual({
+      href: '/documentos/doc-1',
+      texto: 'Ver remito',
+    })
+    expect(pendingAction(withoutBudget, 'cobranzas')).toEqual({
+      href: '/documentos/doc-1',
+      texto: 'Ver factura',
+    })
   })
 })

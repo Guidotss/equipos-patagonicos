@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const STATUSES_BUDGET = {
-  en_curso: 'Pendiente',
+  en_curso: 'En curso',
   finalizado: 'Finalizado',
   anulado: 'Anulado',
 } as const

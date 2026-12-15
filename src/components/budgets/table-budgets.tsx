@@ -11,6 +11,10 @@ import {
 } from '@/components/ui/table'
 import { formatShortDate } from '@/lib/format/dates'
 import { formatFinancialAmount } from '@/lib/finance/amounts'
+import {
+  isPaymentOnlyUnresolved,
+  unresolvedBalanceText,
+} from '@/lib/budgets/balance'
 import type { Database } from '@/lib/supabase/database.types'
 import { cn } from '@/lib/utils'
 import { BudgetStatus } from './budget-status'
@@ -21,8 +25,10 @@ type RowBudget =
     displaySubject: string
   }
 
-function displayBalance(value: string | null) {
-  if (value === null) return 'Saldo pendiente de distribución'
+function displayBalance(budget: RowBudget) {
+  const value = budget.exact_balance
+  if (value === null)
+    return unresolvedBalanceText(isPaymentOnlyUnresolved(budget))
   return value.startsWith('-')
     ? `Crédito a favor ${formatFinancialAmount(value.slice(1))}`
     : formatFinancialAmount(value)
@@ -101,7 +107,7 @@ export function TableBudgets({ budgets }: { budgets: RowBudget[] }) {
                   <DocumentsBudget presupuesto={budget} column />
                 </TableCell>
                 <TableCell className="text-right font-medium tabular-nums">
-                  {displayBalance(budget.exact_balance)}
+                  {displayBalance(budget)}
                 </TableCell>
                 <TableCell className="px-2!">
                   <Link
@@ -150,7 +156,7 @@ export function TableBudgets({ budgets }: { budgets: RowBudget[] }) {
               <dl className="mt-3 flex items-baseline justify-between gap-3 border-t pt-3 text-sm">
                 <dt className="text-muted-foreground">Saldo a cobrar</dt>
                 <dd className="text-right font-semibold tabular-nums">
-                  {displayBalance(budget.exact_balance)}
+                  {displayBalance(budget)}
                 </dd>
               </dl>
               <span className="mt-3 inline-flex items-center gap-1 text-xs text-primary">

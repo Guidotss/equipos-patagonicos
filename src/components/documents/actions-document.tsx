@@ -91,7 +91,7 @@ export function ActionsDocument({
           detail={
             voided
               ? 'Se volverá a incluir el documento en los saldos.'
-              : 'Los archivos se conservan. Los importes reconocidos pueden modificar los saldos.'
+              : 'Los archivos se conservan. Al anularlo, los saldos del presupuesto pueden cambiar.'
           }
           textConfirm={
             voided ? 'Confirmar restauración' : 'Confirmar anulación'

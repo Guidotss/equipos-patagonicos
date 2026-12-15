@@ -22,11 +22,14 @@ describe('acciones de un cheque en una orden de pago', () => {
     )
   })
 
-  it('exige una fecha efectiva real, independiente del vencimiento impreso', () => {
+  it('exige una fecha de acreditación real, independiente del vencimiento impreso', () => {
     expect(effectiveDateError('', '2026-12-10')).toBeTruthy()
     expect(effectiveDateError('2026-02-30', '2026-12-10')).toBeTruthy()
     expect(effectiveDateError('2026-12-11', '2026-12-10')).toBeTruthy()
     expect(effectiveDateError('2026-12-10', '2026-12-10')).toBeNull()
+    expect(effectiveDateError('', '2026-12-10')).toBe(
+      'Indicá una fecha de acreditación válida, que no sea futura.',
+    )
   })
 
   it('exige motivo para rechazar y explica el conflicto de versión', () => {

@@ -13,7 +13,11 @@ import {
   parseAmountCents,
 } from '@/lib/finance/amounts'
 
-import type { DocumentFormValues } from './document-form-model'
+import {
+  CREDIT_NOTE_NOTICE,
+  isCreditNote,
+  type DocumentFormValues,
+} from './document-form-model'
 import type { DocumentFormState } from './use-document-form'
 
 export function DocumentDetailsSection({
@@ -33,6 +37,7 @@ export function DocumentDetailsSection({
     amountCents === null
       ? values.monto
       : formatFinancialAmount(centsToDecimal(amountCents))
+  const creditNote = isCreditNote(values)
   const textLimits = getDocumentTextLimits(values.tipo)
   // maxlength cuenta UTF-16: dos unidades por punto de código evitan recortar caracteres suplementarios.
   const inputLengthMultiplier = values.tipo === 'remito' ? 2 : 1
@@ -114,6 +119,17 @@ export function DocumentDetailsSection({
                 ))}
               </NativeSelect>
             </Field>
+            {/* Región fija: anuncia el aviso al elegir la NC; vacía, sale de la grilla sin dejar un hueco. */}
+            <div
+              aria-live="polite"
+              className={creditNote ? 'sm:col-span-2' : 'sr-only'}
+            >
+              {creditNote ? (
+                <Alert role="note">
+                  <AlertDescription>{CREDIT_NOTE_NOTICE}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
             {field('fecha_vencimiento', 'Vencimiento (opcional)', 'date')}
             {field('numero_oc_ref', 'OC de referencia (opcional)')}
           </>

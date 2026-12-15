@@ -1,4 +1,5 @@
 import { daysBetween } from '@/lib/format/dates'
+import type { PendingHome } from './queries'
 
 export const QUEUES_HOME = {
   seguimiento: {
@@ -26,8 +27,8 @@ export const QUEUES_HOME = {
   },
   cobranzas: {
     titulo: 'Cobranzas',
-    descripcion: 'Facturas con saldo pendiente, por antigüedad.',
-    empty: 'No hay facturas con saldo pendiente de cobro.',
+    descripcion: 'Facturas con saldo por cobrar, por antigüedad.',
+    empty: 'No hay facturas por cobrar.',
     enlaceEmpty: '/presupuestos',
     actionEmpty: 'Ver presupuestos',
   },
@@ -42,6 +43,46 @@ export const QUEUES_HOME = {
 } as const
 
 export type QueueHome = keyof typeof QUEUES_HOME
+
+/**
+ * Acción de cada pendiente. Las que cargan un documento abren el formulario dentro de la ficha del presupuesto y bajan
+ * hasta él (`#nuevo-documento`), igual que los enlaces de la ficha.
+ */
+export function pendingAction(
+  row: Pick<PendingHome, 'id' | 'presupuesto_id' | 'canLinkInvoice'>,
+  queue: QueueHome,
+) {
+  const budget = `/presupuestos/${row.presupuesto_id}`
+  switch (queue) {
+    case 'seguimiento':
+      return { href: `/cotizaciones/${row.id}`, texto: 'Registrar respuesta' }
+    case 'falta_oc':
+      return {
+        href: `${budget}?nuevo=orden_compra#nuevo-documento`,
+        texto: 'Cargar OC',
+      }
+    case 'para_facturar':
+      return {
+        href: row.presupuesto_id
+          ? `${budget}?nuevo=factura&remito=${row.id}#nuevo-documento`
+          : `/documentos/${row.id}`,
+        texto: row.presupuesto_id
+          ? row.canLinkInvoice
+            ? 'Nueva factura'
+            : 'Facturar'
+          : 'Ver remito',
+      }
+    case 'cobranzas':
+      return {
+        href: row.presupuesto_id
+          ? `${budget}?nuevo=orden_pago&factura=${row.id}#nuevo-documento`
+          : `/documentos/${row.id}`,
+        texto: row.presupuesto_id ? 'Registrar pago' : 'Ver factura',
+      }
+    case 'actualizacion':
+      return { href: `/cotizaciones/${row.id}`, texto: 'Actualizar' }
+  }
+}
 
 export function isQueueHome(value: unknown): value is QueueHome {
   return typeof value === 'string' && Object.hasOwn(QUEUES_HOME, value)

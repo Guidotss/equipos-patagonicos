@@ -12,6 +12,8 @@ import {
 import type { InvoiceAllocation } from '@/lib/finance/contracts'
 import type { DocumentContext } from '@/lib/documents/screens'
 import type { DocumentFinanceState } from './use-document-finance'
+import { invoiceDistributionLine } from './document-finance-model'
+import { BalanceLineView } from './balance-line'
 
 type Props = {
   finance: DocumentFinanceState
@@ -65,17 +67,11 @@ export function InvoiceAllocationsSection({
     totalCents === null || amounts.some((amount) => amount === null)
       ? null
       : totalCents - sumCents(amounts as bigint[])
-  const unassigned =
-    remainder === null
-      ? null
-      : suggestTotal && assignTotal
-        ? BigInt(0)
-        : remainder +
-          sumCents(
-            rows
-              .filter((row) => row.budgetId === null)
-              .map((row) => parseAmountCents(row.amount) ?? BigInt(0)),
-          )
+  const balance = invoiceDistributionLine(
+    rows,
+    total,
+    Boolean(suggestTotal && assignTotal),
+  )
   function change(index: number, patch: Partial<InvoiceAllocation>) {
     finance.updateInvoices(
       rows.map((row, rowIndex) =>
@@ -258,7 +254,7 @@ export function InvoiceAllocationsSection({
               {protectedHistory > BigInt(0) ? (
                 <Field
                   id={`${prefix}-history`}
-                  label="Cancelación histórica atribuida"
+                  label="Cobro anterior al sistema"
                   error={
                     errors[
                       `finance.invoiceAllocations.${index}.historicalSettledAmount`
@@ -294,18 +290,13 @@ export function InvoiceAllocationsSection({
         <Button type="button" variant="outline" onClick={add}>
           Agregar distribución
         </Button>
-        <p className="text-sm">
-          Sin distribuir:{' '}
-          {unassigned === null
-            ? '—'
-            : formatFinancialAmount(centsToDecimal(unassigned))}
-        </p>
+        <BalanceLineView id="invoice-allocations-balance" line={balance} />
         {protectedHistory > BigInt(0) ? (
           <p className="text-sm text-muted-foreground">
-            Cancelación histórica atribuida:{' '}
+            Cobro anterior al sistema:{' '}
             {formatFinancialAmount(centsToDecimal(history))} de{' '}
             {formatFinancialAmount(centsToDecimal(protectedHistory))}. Al
-            modificarla, indicá un motivo.
+            modificarlo, indicá un motivo.
           </p>
         ) : null}
         <p className="text-sm text-muted-foreground">

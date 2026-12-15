@@ -322,6 +322,13 @@ test('preparar una OC guarda los cambios y bloquea contenido y acciones durante 
   liberar()
   await expect(page).toHaveURL(/\/documentos\/nuevo\?cotizacion=/)
   expect(new URL(page.url()).searchParams.get('version')).toBeTruthy()
+  // La OC de una cotización no se cambia: encabezado sin «Cambiar» en lugar de «Presupuesto y tipo».
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva orden de compra · Cotización N° \d+$/,
+    }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Cambiar/ })).toHaveCount(0)
   const guardada = await withBase(
     async (db) =>
       (

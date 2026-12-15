@@ -271,7 +271,7 @@ test('resumen exacto y anulación y restauración con motivo', async ({
   const summary = page.getByRole('region', { name: 'Resumen financiero' })
   await expect(summary).toContainText('Facturado$ 1.000,00')
   await expect(summary).toContainText('Cancelado$ 450,00')
-  await expect(summary).toContainText('Pagos pendientes$ 100,00')
+  await expect(summary).toContainText('Por acreditar$ 100,00')
   await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 550,00')
   await expect(
     page.getByText(
@@ -360,7 +360,7 @@ test('resumen exacto y anulación y restauración con motivo', async ({
   await expect(
     page.getByRole('region', { name: 'Resumen financiero' }),
   ).toContainText('Crédito a favor$ 100,00')
-  await expect(page.getByText('Incluye anticipos')).toBeVisible()
+  await expect(page.getByText('Incluye pagos sin factura')).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath('resumen-credito-mobile.png'),
     fullPage: true,
@@ -435,15 +435,28 @@ test('resumen exacto y anulación y restauración con motivo', async ({
   }
   await page.goto(`/presupuestos/${budgetIds[4]}`)
   await expect(page.getByTestId('saldo-presupuesto')).toHaveText(
-    'Pago pendiente de aplicar',
+    'Pago pendiente de asignar',
   )
   await expect(
     page.getByRole('region', { name: 'Resumen financiero' }),
-  ).toContainText('$ 2.783.000,00 de medios de pago sin aplicar')
+  ).toContainText(
+    '$ 2.783.000,00 de medios de pago sin asignar a un trabajo. Completá “Destino del cobro” en la orden de pago',
+  )
   await expect(
     page
       .getByRole('region', { name: 'Resumen financiero' })
       .getByRole('link', { name: 'OP-SIN-APLICAR' }),
   ).toBeVisible()
-  await expect(page.getByText('Pendiente de cobro')).toBeVisible()
+  await expect(page.getByText('Por cobrar', { exact: true })).toBeVisible()
+  await page.goto(`/presupuestos?q=${encodeURIComponent(marker)}`)
+  await expect(
+    page
+      .getByText('Pago pendiente de asignar', { exact: true })
+      .filter({ visible: true }),
+  ).toHaveCount(1)
+  await expect(
+    page
+      .getByText('Saldo pendiente de distribución', { exact: true })
+      .filter({ visible: true }),
+  ).toHaveCount(1)
 })

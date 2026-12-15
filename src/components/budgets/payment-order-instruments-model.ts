@@ -1,24 +1,28 @@
+import type { TonePill } from '@/components/ui/pill'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
 import { formatFinancialAmount } from '@/lib/finance/amounts'
 import { formatShortDate } from '@/lib/format/dates'
+import { PAYMENT_KIND_LABELS, paymentStatusLabel } from '@/lib/finance/labels'
 import { canManageCheck } from './payment-order-status-model'
 
-const kindLabels: Record<PaymentInstrument['kind'], string> = {
-  cash: 'Efectivo',
-  transfer: 'Transferencia',
-  check: 'Cheque',
-  withholding: 'Retención',
-  legacy_unidentified: 'Medio sin identificar',
+type StatusSource = Pick<PaymentInstrument, 'kind' | 'status' | 'settledOn'>
+
+/** Pastilla corta: con la fecha de acreditación, «Acreditado dd/mm» o, en una retención, «Retenida dd/mm». */
+export function paymentInstrumentStatus(instrument: StatusSource): string {
+  const withholding = instrument.kind === 'withholding'
+  if (
+    instrument.settledOn &&
+    (instrument.status === 'confirmed' || instrument.status === 'cleared')
+  )
+    return `${withholding ? 'Retenida' : 'Acreditado'} ${formatShortDate(instrument.settledOn)}`
+  return paymentStatusLabel(instrument.kind, instrument.status)
 }
 
-const statusLabels: Record<PaymentInstrument['status'], string> = {
-  confirmed: 'Confirmada',
-  pending: 'Pendiente',
-  cleared: 'Acreditado',
-  rejected: 'Rechazado',
-  voided: 'Anulado',
-  legacy_recognized: 'Reconocido',
-  legacy_unclassified: 'Sin clasificar',
+function statusTone(status: PaymentInstrument['status']): TonePill {
+  if (status === 'pending') return 'aviso'
+  if (status === 'rejected' || status === 'voided') return 'peligro'
+  if (status === 'legacy_unclassified') return 'neutro'
+  return 'exito'
 }
 
 export function paymentOrderInstrumentRows(
@@ -37,7 +41,7 @@ export function paymentOrderInstrumentRows(
     return [
       {
         id: instrument.id,
-        kind: kindLabels[instrument.kind],
+        kind: PAYMENT_KIND_LABELS[instrument.kind],
         reference: reference || null,
         amount: formatFinancialAmount(instrument.amount),
         receivedDate: instrument.receivedOn
@@ -46,13 +50,8 @@ export function paymentOrderInstrumentRows(
         date: instrument.dueOn
           ? `${instrument.kind === 'transfer' ? 'Programada' : 'Vence'} ${formatShortDate(instrument.dueOn)}`
           : null,
-        settledDate: instrument.settledOn
-          ? `Efectiva ${formatShortDate(instrument.settledOn)}`
-          : null,
-        status:
-          instrument.status === 'confirmed' && instrument.kind === 'cash'
-            ? 'Confirmado'
-            : statusLabels[instrument.status],
+        status: paymentInstrumentStatus(instrument),
+        tone: statusTone(instrument.status),
         canManage: canManageCheck(instrument, orderVoided),
       },
     ]

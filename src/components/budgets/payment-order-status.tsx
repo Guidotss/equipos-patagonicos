@@ -149,7 +149,7 @@ export function PaymentOrderStatus({
         >
           {change === 'cleared' ? (
             <label className="min-w-40 flex-1 basis-40 space-y-1">
-              <span>Fecha efectiva de cobro</span>
+              <span>Fecha de acreditación</span>
               <Input
                 ref={dateInput}
                 type="date"

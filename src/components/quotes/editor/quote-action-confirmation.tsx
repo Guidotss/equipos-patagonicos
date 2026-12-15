@@ -207,12 +207,12 @@ export function QuoteActionConfirmation({
           {...shared}
           tone="exito"
           pregunta={`¿El trabajo del presupuesto N° ${confirmation.previous.numero} ya está cobrado?`}
-          detail="Podés dejar pendiente el presupuesto anterior si todavía falta cobrarlo."
+          detail="Podés dejar el presupuesto anterior en curso si todavía falta cobrarlo."
           textConfirm={`Finalizar el presupuesto N° ${confirmation.previous.numero}`}
           textPending={
             actions.currentAction === 'finalizar' ? 'Finalizando…' : undefined
           }
-          textCancelar="Dejarlo pendiente"
+          textCancelar="Dejarlo en curso"
           onConfirm={() => void actions.finish()}
         />
       )

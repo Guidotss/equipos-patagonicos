@@ -73,6 +73,14 @@ test.afterAll(async () => {
 })
 
 async function readyNewDocumentForm(page: Page) {
+  // Sin tipo en la entrada no hay uno por defecto: hasta elegirlo solo se ve «Presupuesto y tipo».
+  await expect(
+    page.getByText('Elegí qué documento vas a cargar.', { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Adjuntar archivos', exact: true }),
+  ).toHaveCount(0)
   // Verifica los eventos de React antes de cambiar el selector nativo.
   await page.getByRole('radio', { name: 'Factura', exact: true }).click()
   await expect(
@@ -132,6 +140,15 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
   await page
     .getByRole('link', { name: 'Agregar Orden de compra', exact: true })
     .click()
+  // La ficha ya define presupuesto y tipo: un encabezado reemplaza a «Presupuesto y tipo».
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva orden de compra · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('radio', { name: 'Orden de compra', exact: true }),
+  ).toHaveCount(0)
   await page.getByLabel('Número (opcional)', { exact: true }).fill('OC-101')
   await attach(page, 'Orden de compra.pdf')
   await save(page)
@@ -180,7 +197,9 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
     page.getByRole('checkbox', { name: /Asignar el total al presupuesto/ }),
   ).toBeChecked()
   await expect(
-    page.getByText('Sin distribuir: $ 0,00', { exact: true }),
+    page.getByText('Distribuido: $ 1.000,00 de $ 1.000,00 · completo', {
+      exact: true,
+    }),
   ).toBeVisible()
   await save(page)
   await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 1.000,00')
@@ -283,6 +302,11 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
     .getByRole('link', { name: 'Registrar pago', exact: true })
     .click()
   await expect(
+    page.getByRole('heading', {
+      name: /^Registrar pago de FA F-103 · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
+  await expect(
     page.getByLabel('Monto de la orden de pago', { exact: true }),
   ).toHaveValue('$ 1.000,00')
   await page.getByLabel('Número (opcional)', { exact: true }).fill('OP-104')
@@ -290,14 +314,14 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
   await page.getByLabel('Nuevo medio').selectOption('cash')
   await page.getByRole('button', { name: 'Agregar medio' }).click()
   await page.getByLabel('Importe', { exact: true }).first().fill('1.000,00')
-  await page.getByLabel('Fecha efectiva').fill('2024-06-20')
+  await page.getByLabel('Fecha de acreditación').fill('2024-06-20')
   await page.getByRole('button', { name: 'Agregar destino' }).click()
   await page.getByLabel('Trabajo', { exact: true }).selectOption(budgetId)
   await page.getByLabel('Factura (opcional)').selectOption(invoiceId)
   await page.getByLabel('Importe', { exact: true }).last().fill('1.000,00')
   await save(page)
   await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 0,00')
-  await expect(invoice.getByText('Cobrada', { exact: true })).toBeVisible()
+  await expect(invoice.getByText('Cancelada', { exact: true })).toBeVisible()
 
   const pago = page.locator('[data-documento]').filter({ hasText: 'OP-104' })
   await pago.getByRole('button', { name: 'Anular', exact: true }).click()
@@ -312,7 +336,7 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
     .getByRole('button', { name: 'Confirmar restauración', exact: true })
     .click()
   await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 0,00')
-  await expect(invoice.getByText('Cobrada', { exact: true })).toBeVisible()
+  await expect(invoice.getByText('Cancelada', { exact: true })).toBeVisible()
 
   await page.setViewportSize({ width: 1200, height: 805 })
   await page.evaluate(() => window.scrollTo(0, 0))
@@ -335,6 +359,26 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true)
+  // Sin tipo elegido no se guarda nada: ni como remito por defecto.
+  await page
+    .getByRole('button', { name: 'Guardar documento', exact: true })
+    .click()
+  await expect(
+    page.getByText('Elegí el tipo de documento.', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('radio', { name: 'Orden de compra', exact: true }),
+  ).toBeFocused()
+
+  await page.goto(`/documentos/nuevo?tipo=orden_pago&presupuesto=${budgetId}`)
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva orden de pago · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
+  await expect(
+    page.getByLabel('Monto de la orden de pago', { exact: true }),
+  ).toBeVisible()
 })
 
 test('subida móvil múltiple, compresión de foto, reintento y edición de archivos/vínculos', async ({
@@ -611,3 +655,163 @@ for (const uploadState of ['completed', 'pending'] as const) {
     }
   })
 }
+
+test('la nota de crédito se guarda como respaldo, sin remitos ni distribución ni saldo', async ({
+  page,
+}) => {
+  const { budget, deliveryNote } = await withBase(async (db) => {
+    const budget = (
+      await db.query<{ id: string }>(
+        `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
+        values ($1, 'directa', 'jornada', 'Trabajo con nota de crédito', $2, 'aprobada', current_date, 'en_curso') returning id`,
+        [clientId, marca],
+      )
+    ).rows[0].id
+    const deliveryNote = (
+      await db.query<{ id: string }>(
+        `insert into public.documentos (cliente_id, tipo, numero, notas) values ($1, 'remito', 'R-NC-201', $2) returning id`,
+        [clientId, marca],
+      )
+    ).rows[0].id
+    await db.query(
+      'insert into public.documento_presupuestos (documento_id, cotizacion_id) values ($1, $2)',
+      [deliveryNote, budget],
+    )
+    return { budget, deliveryNote }
+  })
+  await iniciarSession(page)
+  await page.goto(
+    `/presupuestos/${budget}?nuevo=factura&remito=${deliveryNote}#nuevo-documento`,
+  )
+  await expect(
+    page.getByRole('checkbox', { name: 'Remito R-NC-201', exact: true }),
+  ).toBeChecked()
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva factura · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
+  // «Cambiar» vuelve a mostrar «Presupuesto y tipo» con lo que definió la entrada.
+  await page
+    .getByRole('button', {
+      name: 'Cambiar presupuesto o tipo de documento',
+      exact: true,
+    })
+    .click()
+  await expect(page.getByLabel('Presupuesto', { exact: true })).toBeFocused()
+  await expect(page.getByLabel('Presupuesto', { exact: true })).toHaveValue(
+    budget,
+  )
+  await expect(
+    page.getByRole('radio', { name: 'Factura', exact: true }),
+  ).toBeChecked()
+  await page
+    .getByLabel('Comprobante', { exact: true })
+    .selectOption({ label: 'Nota de crédito' })
+  await expect(
+    page.getByText(
+      'Las notas de crédito se guardan como respaldo y todavía no modifican saldos ni la facturación.',
+      { exact: true },
+    ),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Remitos que cubre', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Distribución de factura', exact: true }),
+  ).toHaveCount(0)
+  await page.getByLabel('Número (opcional)', { exact: true }).fill('NC-201')
+  await page.getByLabel('Monto total con IVA', { exact: true }).fill('300,00')
+  await attach(page, 'Nota de crédito.pdf')
+  await page
+    .getByRole('button', { name: 'Guardar documento', exact: true })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/presupuestos/${budget}$`))
+
+  const creditNoteId = await withBase(
+    async (db) =>
+      (
+        await db.query<{ id: string }>(
+          "select id from public.documentos where cliente_id = $1 and numero = 'NC-201'",
+          [clientId],
+        )
+      ).rows[0].id,
+  )
+  const creditNote = page.locator(`[data-documento="${creditNoteId}"]`)
+  await expect(
+    creditNote.getByText('No resta saldo', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    creditNote.getByText('Sin fecha · Total $ 300,00', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    creditNote.getByText(/Saldo \$|Saldo por determinar|Vence/),
+  ).toHaveCount(0)
+  await expect(
+    creditNote.getByRole('link', { name: 'Registrar pago', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    page
+      .locator(`[data-documento="${deliveryNote}"]`)
+      .getByText('Sin facturar', { exact: true }),
+  ).toBeVisible()
+  const allocations = async () =>
+    withBase(
+      async (db) =>
+        (
+          await db.query(
+            `select budget_id, equipment_status, amount::text, historical_settled_amount::text
+            from public.invoice_allocations where invoice_id = $1`,
+            [creditNoteId],
+          )
+        ).rows,
+    )
+  const savedAllocations = await allocations()
+  expect(savedAllocations).toEqual([
+    {
+      budget_id: null,
+      equipment_status: 'unknown',
+      amount: '300.00',
+      historical_settled_amount: '0.00',
+    },
+  ])
+
+  // Una NC que ya cubría remitos (lo permitía un error anterior) los muestra para destildarlos.
+  await withBase((db) =>
+    db.query('update public.documentos set factura_id = $1 where id = $2', [
+      creditNoteId,
+      deliveryNote,
+    ]),
+  )
+  await page.goto(`/documentos/${creditNoteId}`)
+  await expect(
+    page.getByText(
+      'Una nota de crédito no cubre remitos: desmarcalos y guardá.',
+      { exact: true },
+    ),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Distribución de factura', exact: true }),
+  ).toHaveCount(0)
+  const linkedNote = page.getByRole('checkbox', {
+    name: 'Remito R-NC-201',
+    exact: true,
+  })
+  await expect(linkedNote).toBeChecked()
+  await linkedNote.uncheck()
+  await page
+    .getByRole('button', { name: 'Guardar cambios', exact: true })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/presupuestos/${budget}$`))
+  const coveredBy = await withBase(
+    async (db) =>
+      (
+        await db.query<{ factura_id: string | null }>(
+          'select factura_id from public.documentos where id = $1',
+          [deliveryNote],
+        )
+      ).rows[0].factura_id,
+  )
+  expect(coveredBy).toBeNull()
+  expect(await allocations()).toEqual(savedAllocations)
+})

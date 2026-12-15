@@ -138,6 +138,9 @@ test('cinco colas accionables con selección de remito/factura y navegación mó
   }
   await expect(page.getByTestId('total-cobranzas')).toContainText('$')
   await expect(
+    page.getByText('Facturas por cobrar', { exact: true }),
+  ).toBeVisible()
+  await expect(
     page.getByRole('link', { name: 'Subir documento', exact: true }).first(),
   ).toHaveAttribute('href', '/documentos/nuevo')
   await page.screenshot({
@@ -148,16 +151,26 @@ test('cinco colas accionables con selección de remito/factura y navegación mó
   })
 
   await page.goto('/?cola=falta_oc')
-  await page
+  const loadPurchaseOrder = page
     .locator(`[data-pendiente="${budgetId}"]`)
     .getByRole('link', { name: /Cargar OC/ })
-    .click()
+  await expect(loadPurchaseOrder).toHaveAttribute(
+    'href',
+    `/presupuestos/${budgetId}?nuevo=orden_compra#nuevo-documento`,
+  )
+  await loadPurchaseOrder.click()
   await expect(page).toHaveURL(
     new RegExp(`/presupuestos/${budgetId}\\?nuevo=orden_compra`),
   )
+  // La entrada ya define presupuesto y tipo: un encabezado reemplaza a «Presupuesto y tipo».
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva orden de compra · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
   await expect(
     page.getByRole('radio', { name: 'Orden de compra', exact: true }),
-  ).toBeChecked()
+  ).toHaveCount(0)
 
   await page.goto('/?cola=para_facturar')
   const pendingNote = page.locator(`[data-pendiente="${deliveryNoteId}"]`)
@@ -167,7 +180,18 @@ test('cinco colas accionables con selección de remito/factura y navegación mó
     'href',
     `/documentos/${deliveryNoteId}#delivery-note-invoice`,
   )
+  await expect(
+    pendingNote.getByRole('link', { name: /Nueva factura/ }),
+  ).toHaveAttribute(
+    'href',
+    `/presupuestos/${budgetId}?nuevo=factura&remito=${deliveryNoteId}#nuevo-documento`,
+  )
   await pendingNote.getByRole('link', { name: /Nueva factura/ }).click()
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva factura · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
   await expect(
     page.getByRole('checkbox', {
       name: `Remito ${numberDeliveryNote}`,
@@ -176,10 +200,19 @@ test('cinco colas accionables con selección de remito/factura y navegación mó
   ).toBeChecked()
 
   await page.goto('/?cola=cobranzas')
-  await page
+  const registerPayment = page
     .locator(`[data-pendiente="${invoiceId}"]`)
     .getByRole('link', { name: /Registrar pago/ })
-    .click()
+  await expect(registerPayment).toHaveAttribute(
+    'href',
+    `/presupuestos/${budgetId}?nuevo=orden_pago&factura=${invoiceId}#nuevo-documento`,
+  )
+  await registerPayment.click()
+  await expect(
+    page.getByRole('heading', {
+      name: `Registrar pago de FA ${numberInvoice} · Presupuesto N°`,
+    }),
+  ).toBeVisible()
   await expect(
     page.getByLabel('Monto de la orden de pago', { exact: true }),
   ).toHaveValue('$ 125.000,00')

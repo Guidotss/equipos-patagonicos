@@ -10,6 +10,7 @@ export const DOCUMENT_TYPES = {
   orden_pago: 'Orden de pago',
 } as const
 export type DocumentType = keyof typeof DOCUMENT_TYPES
+export const DOCUMENT_TYPE_REQUIRED = 'Elegí el tipo de documento.'
 
 export const DOCUMENT_TEXT_LIMITS = {
   standard: { number: 50, notes: 2000 },
@@ -70,7 +71,7 @@ export const schemaDocument = z
     tipo: z.enum(
       Object.keys(DOCUMENT_TYPES) as [DocumentType, ...DocumentType[]],
       {
-        error: 'Elegí el tipo de documento',
+        error: DOCUMENT_TYPE_REQUIRED,
       },
     ),
     numero: z.string(),

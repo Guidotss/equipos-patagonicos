@@ -5,25 +5,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
+import {
+  PAYMENT_KIND_LABELS as KINDS,
+  paymentStatusOptionLabel,
+  settledOnLabel,
+} from '@/lib/finance/labels'
 import type { DocumentFinanceState } from './use-document-finance'
 import type { InstrumentStatusError } from './use-document-form'
-
-const KINDS = {
-  cash: 'Efectivo',
-  transfer: 'Transferencia',
-  check: 'Cheque',
-  withholding: 'Retención',
-  legacy_unidentified: 'Medio anterior sin identificar',
-} as const
-const STATUSES = {
-  confirmed: 'Confirmado',
-  pending: 'Pendiente',
-  cleared: 'Acreditado',
-  rejected: 'Rechazado',
-  voided: 'Anulado',
-  legacy_recognized: 'Cancelación anterior reconocida',
-  legacy_unclassified: 'Importe anterior sin clasificar',
-} as const
+import { paymentInstrumentsLine } from './document-finance-model'
+import { BalanceLineView } from './balance-line'
 
 type StatusHandler = (
   instrument: PaymentInstrument,
@@ -33,6 +23,8 @@ type StatusHandler = (
 ) => Promise<void>
 type Props = {
   finance: DocumentFinanceState
+  /** «Monto de la orden de pago», tal como está escrito. */
+  total: string
   persistedIds: Set<string>
   onStatus: StatusHandler
   errors: Record<string, InstrumentStatusError>
@@ -128,7 +120,7 @@ function PaymentStatusActions({
       {instrument.status === 'pending' ? (
         <Field
           id={`${id}-date`}
-          label={isTransfer ? 'Fecha de realización' : 'Fecha de acreditación'}
+          label="Fecha de acreditación"
           error={dateError}
         >
           <Input
@@ -169,9 +161,7 @@ function PaymentStatusActions({
                 )
               }
             >
-              {isTransfer
-                ? 'Confirmar transferencia realizada'
-                : 'Acreditar cheque'}
+              {isTransfer ? 'Acreditar transferencia' : 'Acreditar cheque'}
             </Button>
             {!isTransfer ? (
               <Button
@@ -205,6 +195,7 @@ function PaymentStatusActions({
 
 export function PaymentInstrumentsSection({
   finance,
+  total,
   persistedIds,
   onStatus,
   errors,
@@ -249,7 +240,7 @@ export function PaymentInstrumentsSection({
   return (
     <Card
       titulo="Medios de pago"
-      descripcion="Ingresá cada medio y su fecha efectiva. Un cheque pendiente todavía no está acreditado."
+      descripcion="Ingresá cada medio con su fecha de acreditación (en una retención, la fecha de la retención). Lo que está por acreditar todavía no cuenta como cobrado."
     >
       <div className="flex flex-col gap-4">
         {rows.map((row, index) => {
@@ -307,7 +298,11 @@ export function PaymentInstrumentsSection({
               </Field>
               <Field
                 id={`${prefix}-status`}
-                label={row.kind === 'transfer' ? 'Transferencia' : 'Estado'}
+                label={
+                  row.kind === 'transfer' && !persistedIds.has(row.id)
+                    ? 'Acreditación'
+                    : 'Estado'
+                }
               >
                 <NativeSelect
                   id={`${prefix}-status`}
@@ -333,13 +328,11 @@ export function PaymentInstrumentsSection({
                       : [row.status]
                   ).map((status) => (
                     <NativeSelectOption key={status} value={status}>
-                      {row.kind === 'transfer'
-                        ? status === 'confirmed'
-                          ? 'Inmediata'
-                          : status === 'pending'
-                            ? 'Futura'
-                            : STATUSES[status as keyof typeof STATUSES]
-                        : STATUSES[status as keyof typeof STATUSES]}
+                      {paymentStatusOptionLabel(
+                        row.kind,
+                        status as PaymentInstrument['status'],
+                        !persistedIds.has(row.id),
+                      )}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
@@ -348,7 +341,7 @@ export function PaymentInstrumentsSection({
               (terminal && row.settledOn) ? (
                 <Field
                   id={`${prefix}-settled`}
-                  label="Fecha efectiva"
+                  label={settledOnLabel(row.kind)}
                   error={
                     fieldErrors[`finance.paymentInstruments.${index}.settledOn`]
                   }
@@ -478,6 +471,10 @@ export function PaymentInstrumentsSection({
             Agregar medio
           </Button>
         </div>
+        <BalanceLineView
+          id="payment-instruments-balance"
+          line={paymentInstrumentsLine(rows, total)}
+        />
       </div>
     </Card>
   )

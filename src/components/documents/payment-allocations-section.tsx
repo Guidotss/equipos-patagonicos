@@ -8,13 +8,19 @@ import {
   centsToDecimal,
   formatFinancialAmount,
   parseAmountCents,
-  sumCents,
 } from '@/lib/finance/amounts'
 import type { PaymentAllocation } from '@/lib/finance/contracts'
+import { PAYMENT_KIND_LABELS } from '@/lib/finance/labels'
 import type { DocumentContext } from '@/lib/documents/screens'
 import type { DocumentFinanceState } from './use-document-finance'
 import { paymentInvoiceCapacity } from './payment-capacity'
 import { suggestPaymentAllocations } from './payment-allocation-suggestion'
+import {
+  changeAllocationBudget,
+  isLegacyUnknownBudget,
+  paymentInvoiceOptionLabel,
+  paymentOrderTotals,
+} from './document-finance-model'
 
 type Props = {
   finance: DocumentFinanceState
@@ -26,15 +32,7 @@ type Props = {
   persistedAllocations: PaymentAllocation[]
   documentId?: string
 }
-const label = (kind: string) =>
-  ({
-    cash: 'Efectivo',
-    transfer: 'Transferencia',
-    check: 'Cheque',
-    withholding: 'Retención',
-    legacy_unidentified: 'Medio anterior sin identificar',
-  })[kind] ?? kind
-const amount = (value: string) => parseAmountCents(value) ?? BigInt(0)
+const money = (cents: bigint) => formatFinancialAmount(centsToDecimal(cents))
 
 export function PaymentAllocationsSection({
   finance,
@@ -49,64 +47,7 @@ export function PaymentAllocationsSection({
   const { paymentAllocations: rows, paymentInstruments: instruments } =
     finance.snapshot
   const active = instruments.filter((item) => item.status !== 'voided')
-  const money = sumCents(
-    active
-      .filter(
-        (item) =>
-          ['confirmed', 'cleared'].includes(item.status) &&
-          item.kind !== 'withholding',
-      )
-      .map((item) => amount(item.amount)),
-  )
-  const withholding = sumCents(
-    active
-      .filter(
-        (item) => item.status === 'confirmed' && item.kind === 'withholding',
-      )
-      .map((item) => amount(item.amount)),
-  )
-  const pending = sumCents(
-    active
-      .filter(
-        (item) =>
-          ['check', 'transfer'].includes(item.kind) &&
-          item.status === 'pending',
-      )
-      .map((item) => amount(item.amount)),
-  )
-  const legacy = sumCents(
-    active
-      .filter((item) => item.status === 'legacy_recognized')
-      .map((item) => amount(item.amount)),
-  )
-  const remainder = (item: (typeof active)[number]) =>
-    amount(item.amount) -
-    sumCents(
-      rows
-        .filter((row) => row.instrumentId === item.id)
-        .map((row) => amount(row.amount)),
-    )
-  const unassigned = sumCents(
-    active
-      .filter((item) =>
-        ['confirmed', 'cleared', 'legacy_recognized'].includes(item.status),
-      )
-      .map(remainder),
-  )
-  const pendingUnassigned = sumCents(
-    active
-      .filter(
-        (item) =>
-          ['check', 'transfer'].includes(item.kind) &&
-          item.status === 'pending',
-      )
-      .map(remainder),
-  )
-  const unclassified = sumCents(
-    active
-      .filter((item) => item.status === 'legacy_unclassified')
-      .map((item) => amount(item.amount)),
-  )
+  const totals = paymentOrderTotals(instruments, rows)
   function change(index: number, patch: Partial<PaymentAllocation>) {
     finance.updateAllocations(
       rows.map((row, rowIndex) =>
@@ -130,8 +71,8 @@ export function PaymentAllocationsSection({
   )
   return (
     <Card
-      titulo="Aplicación del cobro"
-      descripcion="Asigná cada porción de un medio a un trabajo y, si corresponde, a una factura."
+      titulo="Destino del cobro"
+      descripcion="Asigná cada porción de un medio a un trabajo y, si corresponde, aplicala a una factura."
     >
       <div className="flex flex-col gap-4">
         {suggestion.kind === 'ready' ? (
@@ -153,18 +94,19 @@ export function PaymentAllocationsSection({
                 )
               }
             >
-              Asignar medios a la factura
+              Aplicar los medios a la factura
             </Button>
           </div>
         ) : null}
         {suggestion.kind === 'duplicate' ? (
           <p role="alert" className="rounded-md border bg-muted p-3 text-sm">
             Hay otra orden de pago activa con los mismos medios e importes.
-            Revisá cuál corresponde antes de asignarlos automáticamente.
+            Revisá cuál corresponde antes de aplicarlos automáticamente.
           </p>
         ) : null}
         {rows.map((row, index) => {
           const prefix = `payment-allocation-${row.id ?? index}`
+          const legacyUnknown = isLegacyUnknownBudget(row, persistedAllocations)
           return (
             <div
               key={row.id ?? index}
@@ -181,7 +123,7 @@ export function PaymentAllocationsSection({
                 >
                   {active.map((item, number) => (
                     <NativeSelectOption key={item.id} value={item.id}>
-                      {label(item.kind)} {number + 1}
+                      {PAYMENT_KIND_LABELS[item.kind]} {number + 1}
                     </NativeSelectOption>
                   ))}
                   {!active.some((item) => item.id === row.instrumentId) ? (
@@ -191,20 +133,31 @@ export function PaymentAllocationsSection({
                   ) : null}
                 </NativeSelect>
               </Field>
-              <Field id={`${prefix}-budget`} label="Trabajo">
+              <Field
+                id={`${prefix}-budget`}
+                label="Trabajo"
+                error={errors[`finance.paymentAllocations.${index}.budgetId`]}
+              >
                 <NativeSelect
                   id={`${prefix}-budget`}
                   className="w-full"
                   value={row.budgetId ?? ''}
                   onChange={(event) =>
-                    change(index, {
-                      budgetId: event.target.value || null,
-                      invoiceId: null,
-                    })
+                    change(
+                      index,
+                      changeAllocationBudget(
+                        row,
+                        event.target.value || null,
+                        persistedAllocations,
+                      ),
+                    )
                   }
                 >
-                  <NativeSelectOption value="">
-                    Trabajo desconocido
+                  {/* La base solo acepta un destino sin trabajo si es el heredado guardado, con su medio y su factura. */}
+                  <NativeSelectOption value="" disabled={!legacyUnknown}>
+                    {legacyUnknown
+                      ? 'Trabajo desconocido (anterior al sistema)'
+                      : 'Elegí un trabajo'}
                   </NativeSelectOption>
                   {context.budgets
                     .filter((item) => selectedBudgetIds.includes(item.id))
@@ -245,7 +198,10 @@ export function PaymentAllocationsSection({
                     )
                     .map((item) => (
                       <NativeSelectOption key={item.id} value={item.id!}>
-                        {item.tipo_comprobante} {item.numero || 'Sin número'}
+                        {paymentInvoiceOptionLabel(
+                          item,
+                          row.budgetId ? capacity(item.id!, row) : null,
+                        )}
                       </NativeSelectOption>
                     ))}
                   {row.invoiceId &&
@@ -314,7 +270,7 @@ export function PaymentAllocationsSection({
                     document.getElementById(`${prefix}-invoice`)?.focus()
                   }
                 >
-                  Aplicar anticipo
+                  Aplicar a una factura
                 </Button>
               ) : null}
             </div>
@@ -341,53 +297,45 @@ export function PaymentAllocationsSection({
           Agregar destino
         </Button>
         <p className="text-sm text-muted-foreground">
-          Sin factura, un medio acreditado queda como anticipo del trabajo. Un
-          cheque o transferencia pendiente expresa solo un destino previsto.
-          Para ver las facturas disponibles, primero seleccioná el trabajo.
+          Si no elegís una factura, lo acreditado o retenido queda como pago sin
+          factura del trabajo. Lo que está por acreditar queda reservado para
+          ese destino y cuenta recién cuando se acredita. Para ver las facturas,
+          primero elegí el trabajo.
         </p>
         <div className="grid gap-2 rounded-md bg-muted p-4 text-sm sm:grid-cols-2">
           <p>
-            Importe de la orden:{' '}
+            Monto de la orden:{' '}
             {parseAmountCents(total) === null
               ? '—'
-              : formatFinancialAmount(centsToDecimal(parseAmountCents(total)!))}
+              : money(parseAmountCents(total)!)}
           </p>
           <p>
-            Cancelado:{' '}
-            {formatFinancialAmount(
-              centsToDecimal(money + withholding + legacy),
-            )}
+            Acreditado y retenido: {money(totals.money + totals.withholding)}
           </p>
+          <p>Dinero acreditado: {money(totals.money)}</p>
+          <p>Retenciones: {money(totals.withholding)}</p>
+          {totals.legacy > BigInt(0) ? (
+            <p>Cobros anteriores al sistema: {money(totals.legacy)}</p>
+          ) : null}
+          <p>Por acreditar: {money(totals.pending)}</p>
           <p>
-            Dinero acreditado: {formatFinancialAmount(centsToDecimal(money))}
+            Acreditado y retenido sin asignar a un trabajo:{' '}
+            {money(totals.unassigned)}
           </p>
-          <p>
-            Retenciones: {formatFinancialAmount(centsToDecimal(withholding))}
-          </p>
-          {legacy > BigInt(0) ? (
+          {totals.legacyUnassigned > BigInt(0) ? (
             <p>
-              Cancelación anterior sin medio identificado:{' '}
-              {formatFinancialAmount(centsToDecimal(legacy))}
+              Cobros anteriores al sistema sin asignar a un trabajo:{' '}
+              {money(totals.legacyUnassigned)}
             </p>
           ) : null}
-          <p>
-            Pagos pendientes: {formatFinancialAmount(centsToDecimal(pending))}
-          </p>
-          <p>
-            Reconocido sin asignar a un trabajo:{' '}
-            {formatFinancialAmount(centsToDecimal(unassigned))}
-          </p>
-          {pendingUnassigned > BigInt(0) ? (
+          {totals.pendingUnassigned > BigInt(0) ? (
             <p>
-              Pagos pendientes sin destino:{' '}
-              {formatFinancialAmount(centsToDecimal(pendingUnassigned))}
+              Por acreditar sin asignar a un trabajo:{' '}
+              {money(totals.pendingUnassigned)}
             </p>
           ) : null}
-          {unclassified > BigInt(0) ? (
-            <p>
-              Importe anterior sin clasificar:{' '}
-              {formatFinancialAmount(centsToDecimal(unclassified))}
-            </p>
+          {totals.unclassified > BigInt(0) ? (
+            <p>Cobro anterior sin clasificar: {money(totals.unclassified)}</p>
           ) : null}
         </div>
       </div>

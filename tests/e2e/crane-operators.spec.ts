@@ -603,6 +603,8 @@ test('administración descarga pendiente y lo vincula a presupuesto finalizado s
       workerPage.getByRole('link', { name: /presupuesto/ }),
     ).toHaveCount(0)
     await page.goto(`/documentos/nuevo?presupuesto=${ownBudget.id}`)
+    // Sin tipo en la entrada, los archivos aparecen al elegirlo.
+    await page.getByRole('radio', { name: 'Remito', exact: true }).click()
     const action = page.waitForRequest(
       (request) =>
         request.method() === 'POST' &&
