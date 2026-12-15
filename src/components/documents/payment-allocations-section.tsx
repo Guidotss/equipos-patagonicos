@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
+import { AmountInput } from '@/components/form/amount-input'
 import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   centsToDecimal,
@@ -219,13 +219,10 @@ export function PaymentAllocationsSection({
                 label="Importe"
                 error={errors[`finance.paymentAllocations.${index}.amount`]}
               >
-                <Input
+                <AmountInput
                   id={`${prefix}-amount`}
-                  inputMode="decimal"
                   value={row.amount}
-                  onChange={(event) =>
-                    change(index, { amount: event.target.value })
-                  }
+                  onValueChange={(amount) => change(index, { amount })}
                 />
               </Field>
               <Button

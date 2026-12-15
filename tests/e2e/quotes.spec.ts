@@ -1140,6 +1140,14 @@ test.describe('vista previa del editor', () => {
     await expect(
       panel.getByRole('button', { name: 'Actualizar vista previa' }),
     ).toHaveCount(0)
+    // De solo lectura pero legible: el precio y su «$» sin la opacidad de :disabled.
+    const price = page.getByLabel('Precio del ítem 1', { exact: true })
+    await expect(price).toBeDisabled()
+    await expect(price).toHaveValue('1.950.000,00')
+    await expect(price).toHaveCSS('opacity', '1')
+    await expect(
+      price.locator('xpath=following-sibling::*[@data-slot="amount-symbol"]'),
+    ).toHaveCSS('opacity', '1')
   })
 
   test('si la vista previa no responde un PDF (un HTML con 200 o un 500), avisa con Reintentar y no hay hoja', async ({

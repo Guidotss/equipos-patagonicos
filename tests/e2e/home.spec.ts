@@ -234,7 +234,7 @@ test('cinco colas accionables con selección de remito/factura y navegación mó
   ).toBeVisible()
   await expect(
     page.getByLabel('Monto de la orden de pago', { exact: true }),
-  ).toHaveValue('$ 125.000,00')
+  ).toHaveValue('125.000,00')
   await page.getByLabel('Nuevo medio').selectOption('cash')
   await page.getByRole('button', { name: 'Agregar medio' }).click()
   await page.getByRole('button', { name: 'Agregar destino' }).click()

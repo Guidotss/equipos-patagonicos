@@ -249,7 +249,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
     'Los medios de pago tienen que sumar el monto de la orden de pago.',
   )
   await expect(page.getByLabel('Monto de la orden de pago')).toHaveValue(
-    '$ 120,00',
+    '120,00',
   )
   await expect(page.getByText('pago.pdf', { exact: true })).toBeVisible()
   const orderAmount = page.getByLabel('Monto de la orden de pago')
@@ -320,7 +320,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
     .getByRole('link', { name: 'Editar' })
     .click()
   await expect(page.getByLabel('Monto de la orden de pago')).toHaveValue(
-    '$ 100,00',
+    '100,00',
   )
   await page.getByRole('button', { name: 'Aplicar a una factura' }).click()
   await page.getByLabel('Factura (opcional)').selectOption(invoiceId)
@@ -337,7 +337,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
   await expect(page.getByRole('alert').first()).toBeVisible()
   await expect(page.getByLabel('Importe', { exact: true }).last()).toHaveValue(
-    '101',
+    '101,00',
   )
   await page.getByLabel('Importe', { exact: true }).last().fill('100')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
@@ -404,7 +404,7 @@ test('guarda un anticipo con medio y destino explícitos', async ({
     .getByRole('link', { name: 'Editar' })
     .click()
   await expect(page.getByLabel('Monto de la orden de pago')).toHaveValue(
-    '$ 100,00',
+    '100,00',
   )
   await expect(page.getByLabel('Factura (opcional)')).toHaveValue(invoiceId)
   await page.evaluate(() => document.fonts.ready)
@@ -602,7 +602,7 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   await instrumentAmount.fill('41')
   await first.getByRole('button', { name: 'Acreditar cheque' }).click()
   await expect(first.getByRole('alert')).toContainText('Guardá los cambios')
-  await expect(instrumentAmount).toHaveValue('41')
+  await expect(instrumentAmount).toHaveValue('41,00')
   await instrumentAmount.fill(originalAmount)
   const condition = page.getByLabel('Condición de pago (opcional)')
   await condition.fill('Al recibir')
@@ -610,6 +610,13 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   const correctionReason = page.getByLabel('Motivo (cuando corresponda)')
   await correctionReason.fill('Prueba de edición')
   await correctionReason.clear()
+  // Volver a tipear el mismo monto tecla por tecla no deja la orden con cambios: acreditar sigue andando abajo.
+  const orderAmount = page.getByLabel('Monto de la orden de pago')
+  const shownAmount = await orderAmount.inputValue()
+  await orderAmount.selectText()
+  await orderAmount.pressSequentially(shownAmount)
+  await orderAmount.press('Tab')
+  await expect(orderAmount).toHaveValue(shownAmount)
   const settlementDate = first.getByLabel('Fecha de acreditación')
   await settlementDate.fill('2099-12-31')
   await first.getByRole('button', { name: 'Acreditar cheque' }).click()
@@ -833,8 +840,12 @@ test('conserva la evidencia histórica y explica el anticipo al anular la factur
   await expect(equipment).toBeEnabled()
   await page.unroute(scripts, pauseHydration)
   await expect(equipment).toHaveValue('unknown')
+  // La base trae "100.00": el campo lo muestra como el resto de la plata (el «$» va aparte).
+  await expect(page.getByLabel('Importe', { exact: true })).toHaveValue(
+    '100,00',
+  )
   await expect(page.getByLabel('Cobro anterior al sistema')).toHaveValue(
-    '100.00',
+    '100,00',
   )
   await equipment.selectOption(equipmentIds[1])
   await page

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { amountInputText, amountInputValue } from '@/lib/format/amount-input'
 import {
   focusDestination,
   errorsByKey,
@@ -6,6 +7,7 @@ import {
   readQuantity,
   nameSectionNew,
   normalizePrice,
+  QUOTE_PRICE,
   totalGeneral,
   totalLine,
   neighborOnRemove,
@@ -93,6 +95,51 @@ describe('normalizarPrecio', () => {
     expect(normalizePrice(' abc ')).toBe('abc')
     expect(normalizePrice('39000000\t5000')).toBe('39000000\t5000')
     expect(normalizePrice('  ')).toBe('')
+  })
+})
+
+describe('QUOTE_PRICE: el precio unitario en AmountInput', () => {
+  it('muestra lo cargado de la base y lo escrito como la celda al salir', () => {
+    expect(amountInputText('39.000.000', QUOTE_PRICE)).toBe('39.000.000,00')
+    expect(amountInputText('1.950.000,50', QUOTE_PRICE)).toBe('1.950.000,50')
+    expect(amountInputText('', QUOTE_PRICE)).toBe('')
+    expect(amountInputText('BONIFICADA', QUOTE_PRICE)).toBe('BONIFICADA')
+  })
+
+  it('el editor guarda el texto con formato, con la semántica de parsePrice', () => {
+    expect(amountInputValue('1950000', '', QUOTE_PRICE)).toBe('1.950.000,00')
+    expect(amountInputValue('$ 195.000', '', QUOTE_PRICE)).toBe('195.000,00')
+    expect(amountInputValue('2.5', '', QUOTE_PRICE)).toBe('2,50')
+    expect(amountInputValue('1.000', '', QUOTE_PRICE)).toBe('1.000,00')
+    expect(amountInputValue('0', '', QUOTE_PRICE)).toBe('0,00')
+  })
+
+  it('lo que no es un precio pasa tal cual y lo igual conserva el texto cargado', () => {
+    expect(amountInputValue('260,000', '', QUOTE_PRICE)).toBe('260,000')
+    expect(amountInputValue('39000000\t5000', '', QUOTE_PRICE)).toBe(
+      '39000000\t5000',
+    )
+    expect(amountInputValue('39000000', '39.000.000', QUOTE_PRICE)).toBe(
+      '39.000.000',
+    )
+    expect(amountInputValue(' ', '39.000.000', QUOTE_PRICE)).toBe('')
+  })
+
+  it('lee los puntos fuera de lugar al editar un precio con formato', () => {
+    expect(amountInputValue('39.00.000,00', '', QUOTE_PRICE)).toBe(
+      '3.900.000,00',
+    )
+    expect(amountInputValue('1.9500.000,00', '', QUOTE_PRICE)).toBe(
+      '19.500.000,00',
+    )
+    expect(amountInputValue('260,000', '', QUOTE_PRICE)).toBe('260,000')
+    expect(amountInputValue('2.5', '', QUOTE_PRICE)).toBe('2,50')
+  })
+
+  it('coincide con normalizePrice para cualquier precio válido', () => {
+    for (const text of ['39000000', '39.000.000', '$ 1.950.000.-', '2.5']) {
+      expect(amountInputValue(text, '', QUOTE_PRICE)).toBe(normalizePrice(text))
+    }
   })
 })
 

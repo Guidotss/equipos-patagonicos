@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { AmountInput } from '@/components/form/amount-input'
 import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -7,11 +7,6 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { AMBIGUOUS_EQUIPMENT_MESSAGE } from '@/lib/documents/equipment'
 import { getDocumentTextLimits, INVOICE_TYPES } from '@/lib/documents/schemas'
-import {
-  centsToDecimal,
-  formatFinancialAmount,
-  parseAmountCents,
-} from '@/lib/finance/amounts'
 
 import {
   CREDIT_NOTE_NOTICE,
@@ -31,12 +26,6 @@ export function DocumentDetailsSection({
   DocumentFormState,
   'values' | 'changeField' | 'errors' | 'equipment' | 'equipmentLabel'
 > & { duplicate: string | boolean }) {
-  const [editingAmount, setEditingAmount] = useState(false)
-  const amountCents = editingAmount ? null : parseAmountCents(values.monto)
-  const displayedAmount =
-    amountCents === null
-      ? values.monto
-      : formatFinancialAmount(centsToDecimal(amountCents))
   const creditNote = isCreditNote(values)
   const textLimits = getDocumentTextLimits(values.tipo)
   // maxlength cuenta UTF-16: dos unidades por punto de código evitan recortar caracteres suplementarios.
@@ -46,21 +35,14 @@ export function DocumentDetailsSection({
     name: keyof DocumentFormValues,
     label: string,
     inputType = 'text',
-    required = false,
   ) {
     return (
       <Field id={name} label={label} error={errors[`datos.${name}`]}>
         <Input
           id={name}
-          value={name === 'monto' ? displayedAmount : values[name]}
-          onChange={(event) => {
-            // Mantener el texto al tomar el foco para no perder la selección ni mover el cursor.
-            if (name === 'monto') setEditingAmount(true)
-            changeField(name, event.target.value)
-          }}
-          onBlur={name === 'monto' ? () => setEditingAmount(false) : undefined}
+          value={values[name]}
+          onChange={(event) => changeField(name, event.target.value)}
           type={inputType}
-          required={required}
           maxLength={
             name === 'numero'
               ? textLimits.number * inputLengthMultiplier
@@ -68,7 +50,6 @@ export function DocumentDetailsSection({
                 ? 50
                 : undefined
           }
-          inputMode={name === 'monto' ? 'decimal' : undefined}
           aria-invalid={Boolean(errors[`datos.${name}`])}
         />
       </Field>
@@ -87,16 +68,25 @@ export function DocumentDetailsSection({
             </AlertDescription>
           </Alert>
         ) : null}
-        {field(
-          'monto',
-          values.tipo === 'factura'
-            ? 'Monto total con IVA'
-            : values.tipo === 'orden_pago'
-              ? 'Monto de la orden de pago'
-              : 'Monto (opcional)',
-          'text',
-          values.tipo === 'factura' || values.tipo === 'orden_pago',
-        )}
+        <Field
+          id="monto"
+          label={
+            values.tipo === 'factura'
+              ? 'Monto total con IVA'
+              : values.tipo === 'orden_pago'
+                ? 'Monto de la orden de pago'
+                : 'Monto (opcional)'
+          }
+          error={errors['datos.monto']}
+        >
+          <AmountInput
+            id="monto"
+            value={values.monto}
+            onValueChange={(value) => changeField('monto', value)}
+            required={values.tipo === 'factura' || values.tipo === 'orden_pago'}
+            aria-invalid={Boolean(errors['datos.monto'])}
+          />
+        </Field>
         {values.tipo === 'factura' ? (
           <>
             <Field

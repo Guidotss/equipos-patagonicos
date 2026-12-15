@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { AmountInput } from '@/components/form/amount-input'
 import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
 import { Button } from '@/components/ui/button'
@@ -286,14 +287,11 @@ export function PaymentInstrumentsSection({
                   fieldErrors[`finance.paymentInstruments.${index}.amount`]
                 }
               >
-                <Input
+                <AmountInput
                   id={`${prefix}-amount`}
                   disabled={terminal}
-                  inputMode="decimal"
                   value={row.amount}
-                  onChange={(event) =>
-                    change(index, { amount: event.target.value })
-                  }
+                  onValueChange={(amount) => change(index, { amount })}
                 />
               </Field>
               <Field

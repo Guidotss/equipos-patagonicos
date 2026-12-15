@@ -2,6 +2,7 @@
 // Lógica de la grilla de ítems del editor: filas de sección, cantidades y precios escritos o pegados, totales y
 // adónde va el foco después de agregar o borrar, y los errores de guardado de cada fila. Pura (UI y Vitest). Las
 // reglas de las secciones al mover o renombrar están en el reducer (editor.ts).
+import type { AmountFormat } from '@/lib/format/amount-input'
 import { formatAmountTable, parsePrice } from '@/lib/format/amounts'
 import type { ItemEditor } from './editor/types'
 
@@ -49,10 +50,24 @@ export function readQuantity(text: string): number | null {
   return quantity !== null && quantity > 0 ? quantity : null
 }
 
+/** Precio escrito o pegado → texto de la celda ("39000000" → "39.000.000,00"); null si no es un monto. */
+function priceText(text: string): string | null {
+  const price = parsePrice(text)
+  return price === null ? null : formatAmountTable(price)
+}
+
 /** Cómo queda la celda Precio al salir: "39000000" → "39.000.000,00". Lo que no es un monto queda igual. */
 export function normalizePrice(text: string): string {
-  const price = parsePrice(text)
-  return price === null ? text.trim() : formatAmountTable(price)
+  return priceText(text) ?? text.trim()
+}
+
+/**
+ * Precio unitario en `AmountInput`: se lee con `parsePrice` («2.5» es 2,50 y «1.000» es mil) y el editor guarda el
+ * texto de la celda con formato ("1.950.000,00"), el mismo que deja `normalizePrice`.
+ */
+export const QUOTE_PRICE: AmountFormat = {
+  display: priceText,
+  value: priceText,
 }
 
 const roundAmount = (value: number) => Math.round(value * 100) / 100

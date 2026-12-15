@@ -308,7 +308,7 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
   ).toBeVisible()
   await expect(
     page.getByLabel('Monto de la orden de pago', { exact: true }),
-  ).toHaveValue('$ 1.000,00')
+  ).toHaveValue('1.000,00')
   await page.getByLabel('Número (opcional)', { exact: true }).fill('OP-104')
   await attach(page, 'Orden de pago.pdf')
   await page.getByLabel('Nuevo medio').selectOption('cash')
@@ -467,8 +467,24 @@ test('subida móvil múltiple, compresión de foto, reintento y edición de arch
   ).toHaveCount(2)
   const amount = page.getByLabel('Monto (opcional)', { exact: true })
   await amount.fill('5612000')
+  // Mientras se escribe no se reformatea (el cursor no salta); al salir queda con formato.
+  await expect(amount).toHaveValue('5612000')
   await amount.press('Tab')
-  await expect(amount).toHaveValue('$ 5.612.000,00')
+  await expect(amount).toHaveValue('5.612.000,00')
+  // Borrar una cifra en el medio del importe con formato deja los puntos fuera de lugar: se lee el número que quedó.
+  await amount.focus()
+  await amount.evaluate((input: HTMLInputElement) =>
+    input.setSelectionRange(4, 4),
+  )
+  await amount.press('Backspace')
+  await expect(amount).toHaveValue('5.62.000,00')
+  await amount.press('Tab')
+  await expect(amount).toHaveValue('562.000,00')
+  // Pegado con «$», el campo no repite el símbolo que ya muestra aparte.
+  await amount.fill('$ 5.612.000,00')
+  await expect(amount).toHaveValue('5.612.000,00')
+  await amount.press('Tab')
+  await expect(amount).toHaveValue('5.612.000,00')
   await page.screenshot({
     path: testInfo.outputPath('documento-equipo-movil.png'),
     fullPage: true,

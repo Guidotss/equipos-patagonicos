@@ -1,7 +1,7 @@
+import { AmountInput } from '@/components/form/amount-input'
 import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   centsToDecimal,
@@ -242,13 +242,10 @@ export function InvoiceAllocationsSection({
                 label="Importe"
                 error={errors[`finance.invoiceAllocations.${index}.amount`]}
               >
-                <Input
+                <AmountInput
                   id={`${prefix}-amount`}
-                  inputMode="decimal"
                   value={row.amount}
-                  onChange={(event) =>
-                    change(index, { amount: event.target.value })
-                  }
+                  onValueChange={(amount) => change(index, { amount })}
                 />
               </Field>
               {protectedHistory > BigInt(0) ? (
@@ -261,14 +258,11 @@ export function InvoiceAllocationsSection({
                     ]
                   }
                 >
-                  <Input
+                  <AmountInput
                     id={`${prefix}-history`}
-                    inputMode="decimal"
                     value={row.historicalSettledAmount}
-                    onChange={(event) =>
-                      change(index, {
-                        historicalSettledAmount: event.target.value,
-                      })
+                    onValueChange={(historicalSettledAmount) =>
+                      change(index, { historicalSettledAmount })
                     }
                   />
                 </Field>

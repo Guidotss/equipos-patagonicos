@@ -1,3 +1,4 @@
+import { AmountInput } from '@/components/form/amount-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -7,6 +8,7 @@ import type { EditorDispatch } from '@/lib/quotes/editor-screen'
 import type { ItemEditor } from '@/lib/quotes/editor/types'
 import {
   normalizePrice,
+  QUOTE_PRICE,
   totalLine,
   type ErrorsItem,
   type FieldGrid,
@@ -15,7 +17,6 @@ import { UNITS, type Unit } from '@/lib/templates/content'
 import { cn } from '@/lib/utils'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useState } from 'react'
 
 import { ItemRowControls } from './item-row-controls'
 import {
@@ -63,11 +64,6 @@ export function RowItem({
     id: item.clave,
     attributes: { roleDescription: 'ítem ordenable' },
   })
-  // Mientras se escribe el precio se ve tal cual; fuera del campo, con formato ("1.950.000,00"), venga de donde venga
-  // (lo cargado de la base llega como "1.950.000", textPrice de la Task 3). Se pasa a "escribiendo" con la primera
-  // tecla y no al enfocar: si el texto cambiara al entrar con Tab, React reasignaría el valor, se perdería la
-  // selección del navegador y lo tipeado se agregaría al precio en vez de reemplazarlo.
-  const [editingPrice, setEditingPrice] = useState(false)
   const number = index + 1
   const id = `item-${item.clave}`
   const error = (field: FieldItem) => errors[field]
@@ -156,7 +152,8 @@ export function RowItem({
         />
       </div>
 
-      {/* Angosta: Cantidad/Unidad y Precio/Total forman dos filas. El orden de teclado conserva Cantidad/Precio/Unidad. */}
+      {/* Angosta: Cantidad/Unidad comparten una fila; Precio y Total van cada uno en la suya, porque en media tarjeta
+          y con letra de 16 px no entra "39.000.000,00". El orden de teclado conserva Cantidad/Precio/Unidad. */}
       <div className="col-span-2 grid grid-cols-2 gap-3 @min-[44rem]:contents">
         <div className="order-1 min-w-0 space-y-1.5 @min-[44rem]:order-none @min-[44rem]:space-y-0">
           <Label htmlFor={`${id}-cantidad`} className="@min-[44rem]:hidden">
@@ -179,29 +176,22 @@ export function RowItem({
           />
         </div>
         {editPrices ? (
-          <div className="order-3 min-w-0 space-y-1.5 @min-[44rem]:order-none @min-[44rem]:space-y-0">
+          <div className="order-3 col-span-2 min-w-0 space-y-1.5 @min-[44rem]:order-none @min-[44rem]:col-span-1 @min-[44rem]:space-y-0">
             <Label htmlFor={`${id}-precio`} className="@min-[44rem]:hidden">
               Precio unitario
             </Label>
-            <Input
+            {/* Mientras se escribe el precio se ve tal cual; fuera del campo, con formato ("1.950.000,00"), venga de
+                donde venga (lo cargado de la base llega como "1.950.000", ver textPrice). */}
+            <AmountInput
               id={`${id}-precio`}
               aria-label={`Precio del ítem ${number}`}
-              inputMode="decimal"
-              value={
-                item.isComplimentary
-                  ? 'BONIFICADA'
-                  : editingPrice
-                    ? item.precio
-                    : normalizePrice(item.precio)
-              }
+              format={QUOTE_PRICE}
+              value={item.isComplimentary ? 'BONIFICADA' : item.precio}
+              showSymbol={!item.isComplimentary}
               disabled={item.isComplimentary}
               placeholder="Sin precio"
-              onChange={(event) => {
-                setEditingPrice(true)
-                change({ precio: event.target.value })
-              }}
+              onValueChange={(precio) => change({ precio })}
               onBlur={() => {
-                setEditingPrice(false)
                 const normal = normalizePrice(item.precio)
                 if (normal !== item.precio) change({ precio: normal })
               }}
@@ -210,7 +200,8 @@ export function RowItem({
               aria-describedby={describe('precio')}
               className={cn(
                 ITEM_INPUT_CLASS,
-                'px-2 text-right tabular-nums',
+                'px-2 text-right',
+                !item.isComplimentary && 'pl-6',
                 !item.isComplimentary &&
                   item.precio.trim() === '' &&
                   'border-brand-yellow/70 bg-brand-yellow/10',
@@ -243,15 +234,16 @@ export function RowItem({
           {!editPrices ? complimentaryControl : null}
         </div>
         {editPrices ? (
-          <div className="order-4 min-w-0 space-y-1.5 @min-[44rem]:order-none @min-[44rem]:space-y-0">
-            <p className="text-sm font-medium @min-[44rem]:hidden">
+          // Angosta: «Total del ítem» y el importe en una sola línea, para que la fila propia no alargue la tarjeta.
+          <div className="order-4 col-span-2 flex min-w-0 items-center gap-3 @min-[44rem]:order-none @min-[44rem]:col-span-1 @min-[44rem]:block">
+            <p className="shrink-0 text-sm font-medium @min-[44rem]:hidden">
               Total del ítem
             </p>
             <output
               htmlFor={`${id}-cantidad ${id}-precio`}
               aria-label={`Total del ítem ${number}`}
               className={cn(
-                'flex min-h-11 items-center justify-end rounded-lg bg-muted/60 px-2 text-right text-sm font-semibold tabular-nums @min-[44rem]:min-h-10 @min-[44rem]:bg-transparent @min-[44rem]:px-0',
+                'flex min-h-11 min-w-0 flex-1 items-center justify-end rounded-lg bg-muted/60 px-2 text-right text-sm font-semibold tabular-nums @min-[44rem]:min-h-10 @min-[44rem]:bg-transparent @min-[44rem]:px-0',
                 ITEM_NUMBER_CLASS,
               )}
             >

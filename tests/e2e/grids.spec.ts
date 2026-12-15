@@ -162,6 +162,10 @@ test('en móvil cada precio tiene contexto y sigue calculando su total al editar
   await price.fill('39.000.000,00')
   await price.press('Tab')
   await expect(price).toHaveValue('39.000.000,00')
+  // En la tarjeta angosta el precio tiene su propia fila: un monto de 8 cifras entra entero junto al «$».
+  expect(
+    await price.evaluate((input) => input.scrollWidth <= input.clientWidth),
+  ).toBe(true)
   await expect(
     page.getByText('39.000.000,00', { exact: true }).first(),
   ).toBeVisible()

@@ -125,7 +125,7 @@ export function EditorQuote(props: QuoteEditorProps) {
             disabled={
               !editable || actions.transitioning || preparingPurchaseOrder
             }
-            className="min-w-0 [&_:disabled]:opacity-100! [&_[data-slot=native-select-wrapper]]:opacity-100!"
+            className="min-w-0 [&_:disabled]:opacity-100! [&_[data-slot=amount-symbol]]:opacity-100! [&_[data-slot=native-select-wrapper]]:opacity-100!"
           >
             <legend className="sr-only">Contenido de la cotización</legend>
             <SheetForm>
