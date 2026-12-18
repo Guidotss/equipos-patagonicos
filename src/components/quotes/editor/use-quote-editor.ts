@@ -19,6 +19,7 @@ import {
 } from '@/lib/quotes/editor-screen'
 import { errorsByKey, type ErrorsItem } from '@/lib/quotes/grid'
 import { lineViewPreview } from '@/lib/quotes/preview'
+import { useUnsavedChanges } from '@/components/app-shell/use-unsaved-changes'
 import { unstable_rethrow, useRouter } from 'next/navigation'
 import {
   useEffect,
@@ -330,16 +331,14 @@ export function useQuoteEditor({
     return () => window.removeEventListener('keydown', listen)
   }, [])
 
-  // Cerrar o recargar la pestaña con cambios sin guardar pide confirmación al navegador.
-  useEffect(() => {
-    if (!withoutSave) return
-    const notify = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', notify)
-    return () => window.removeEventListener('beforeunload', notify)
-  }, [withoutSave])
+  // Con cambios sin guardar, salir por un link o la búsqueda global pide confirmar, y cerrar o recargar la pestaña
+  // pide confirmación al navegador.
+  useUnsavedChanges(withoutSave, {
+    what:
+      state.id === null
+        ? 'la cotización nueva'
+        : 'los cambios de la cotización',
+  })
 
   async function preparePurchaseOrder() {
     if (preparingPurchaseOrder) return

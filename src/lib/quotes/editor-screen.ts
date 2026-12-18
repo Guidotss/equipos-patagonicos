@@ -9,8 +9,9 @@ import {
   addDays,
 } from '@/lib/format/dates'
 import { FORMATS, type Format } from '@/lib/templates/content'
-import { usedVariables, type NameVariable } from '@/lib/templates/variables'
+import type { NameVariable } from '@/lib/templates/variables'
 import { FIELDS_DATA, type FieldData } from './data'
+import { variablesOfText } from './editor/next-update'
 import { applyTemplate } from './editor/state'
 import { hasChanges } from './editor/validation'
 import type {
@@ -88,18 +89,7 @@ export function contactInitial(
 
 type Texts = Pick<StatusEditor, 'asunto' | 'intro' | 'items' | 'bloques'>
 
-/** Variables que usan los textos que salen en el PDF: asunto, introducción, ítems y bloques visibles. */
-export function variablesOfText(state: Texts): Set<string> {
-  const texts = [
-    state.asunto,
-    state.intro,
-    ...state.items.map((item) => item.descripcion),
-    ...state.bloques
-      .filter((block) => !block.hidden)
-      .flatMap((block) => [block.titulo, block.contenido]),
-  ]
-  return new Set(texts.flatMap((text) => usedVariables(text)))
-}
+export { variablesOfText }
 
 /**
  * Campos de datos que se muestran: los que usa el texto y los que ya tienen valor (para poder verlos y borrarlos).

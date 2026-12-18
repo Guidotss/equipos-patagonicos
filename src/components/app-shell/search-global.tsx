@@ -1,6 +1,7 @@
 'use client'
 
 import { Search } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,8 +17,16 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
+import { unsavedChanges } from './unsaved-changes'
 
-export function FormSearchGlobal({ value = '' }: { value?: string }) {
+export function FormSearchGlobal({
+  value = '',
+  onLeave,
+}: {
+  value?: string
+  /** Al confirmar «Salir sin guardar», antes de navegar (el diálogo de búsqueda del celular se cierra). */
+  onLeave?: () => void
+}) {
   return (
     <form
       action="/buscar"
@@ -25,6 +34,16 @@ export function FormSearchGlobal({ value = '' }: { value?: string }) {
       role="search"
       aria-label="Búsqueda global"
       className="w-full"
+      onSubmit={(event) => {
+        // Sin cambios sin guardar, el envío sigue como siempre (GET a /buscar). Con cambios, primero se confirma.
+        if (!unsavedChanges.hasUnsavedChanges()) return
+        event.preventDefault()
+        const query = new FormData(event.currentTarget).get('q')
+        unsavedChanges.requestLeave(
+          `/buscar?${new URLSearchParams({ q: typeof query === 'string' ? query : '' })}`,
+          onLeave,
+        )
+      }}
     >
       <InputGroup>
         <InputGroupInput
@@ -47,9 +66,10 @@ export function FormSearchGlobal({ value = '' }: { value?: string }) {
 }
 
 export function SearchGlobal({ compact = false }: { compact?: boolean }) {
+  const [open, setOpen] = useState(false)
   if (!compact) return <FormSearchGlobal />
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Abrir búsqueda global">
           <Search aria-hidden />
@@ -62,7 +82,7 @@ export function SearchGlobal({ compact = false }: { compact?: boolean }) {
             Razón social, CUIT, cotización o número de documento.
           </DialogDescription>
         </DialogHeader>
-        <FormSearchGlobal />
+        <FormSearchGlobal onLeave={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   )

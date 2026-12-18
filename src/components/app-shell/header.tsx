@@ -4,7 +4,10 @@ import { cn } from '@/lib/utils'
 
 export type Crumb = { texto: string; href?: string }
 
-/** Barra fina de arriba con el camino hasta la página actual. */
+/**
+ * Barra fina de arriba con el camino hasta la página actual. En escritorio queda fija (sticky) con z-30: por encima de
+ * los controles de las grillas (z-10) y de las barras fijas de abajo (z-20).
+ */
 export function BarCrumbs({
   crumbs,
   root = { texto: 'Inicio', href: '/' },
@@ -20,7 +23,7 @@ export function BarCrumbs({
     <div
       className={cn(
         variant === 'bar'
-          ? 'z-10 flex h-14 items-center border-b bg-background/90 px-4 backdrop-blur md:sticky md:top-0 md:px-9'
+          ? 'z-30 flex h-14 items-center border-b bg-background/90 px-4 backdrop-blur md:sticky md:top-0 md:px-9'
           : 'flex min-h-5 items-center',
       )}
     >

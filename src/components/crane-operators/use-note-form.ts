@@ -18,6 +18,7 @@ import type { UploadPreparer } from '@/components/documents/upload-files'
 import type { UploadedFile } from '@/lib/documents/service'
 import { craneDeliveryNoteSubmissionSchema } from '@/lib/crane-operators/schemas'
 import { errorsByPath } from '@/lib/forms'
+import { useUnsavedChanges } from '@/components/app-shell/use-unsaved-changes'
 
 export function useNoteForm(equipmentId: string, today: string) {
   const router = useRouter()
@@ -36,6 +37,12 @@ export function useNoteForm(equipmentId: string, today: string) {
   const submissionId = useRef<string | null>(null)
   const submitting = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
+  // Las fotos ya subidas no quedan en ningún campo del form: se cuentan aparte.
+  const [initialValues] = useState(() => JSON.stringify(values))
+  useUnsavedChanges(
+    files.length > 0 || uploading || JSON.stringify(values) !== initialValues,
+    { what: 'el remito a medio cargar' },
+  )
 
   useEffect(() => {
     if (!message) return

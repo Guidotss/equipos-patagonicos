@@ -1,5 +1,7 @@
 import { z } from 'zod'
+import type { SourceDocument } from '../document'
 import { MESSAGE_CONFLICT } from '../editor/constants'
+import { errorNextUpdate, missingNextUpdate } from '../editor/next-update'
 import { ErrorQuote } from './contracts'
 import type { Row } from './source'
 
@@ -56,4 +58,32 @@ export function requireApprovable(row: Row, date: string) {
       'La fecha de aprobación no puede ser anterior a la cotización',
     )
   if (row.origen !== 'importada') requirePrices(row)
+}
+
+export const MESSAGE_MISSING_NEXT_UPDATE =
+  'Falta completar: Próxima actualización'
+
+/**
+ * Si el texto de una cotización de la app imprime la próxima actualización, enviarla o aprobarla exige el mes elegido
+ * y no anterior al de su fecha (decisión 7, 17/12/2026), como la franja del editor: el texto de la empresa no alcanza,
+ * porque sin la fecha el presupuesto no entra en la cola «Actualización de tarifa» de Inicio. Cubre también el camino
+ * de «Aprobar y cargar orden de compra», que no pasa por la franja. Las cargadas y las directas no se tocan.
+ */
+export function requireNextUpdate(
+  row: Pick<Row, 'origen' | 'fecha' | 'fecha_proxima_actualizacion'>,
+  source: Pick<SourceDocument, 'cotizacion' | 'items'>,
+) {
+  if (row.origen !== 'app') return
+  const state = {
+    asunto: source.cotizacion.asunto,
+    intro: source.cotizacion.intro,
+    items: source.items,
+    bloques: source.cotizacion.bloques,
+    proximaActualizacion: row.fecha_proxima_actualizacion?.slice(0, 7) ?? '',
+    fecha: row.fecha,
+  }
+  const error = errorNextUpdate(state)
+  if (error) throw new ErrorQuote(error)
+  if (missingNextUpdate(state))
+    throw new ErrorQuote(MESSAGE_MISSING_NEXT_UPDATE)
 }

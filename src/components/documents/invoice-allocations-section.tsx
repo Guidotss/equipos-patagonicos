@@ -1,6 +1,7 @@
+import { Trash2 } from 'lucide-react'
 import { AmountInput } from '@/components/form/amount-input'
-import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
+import { SectionForm } from '@/components/form/structure-form'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -98,8 +99,11 @@ export function InvoiceAllocationsSection({
       },
     ])
   }
+  // A todo el ancho de la hoja, como «Medios de pago» y «Destino del cobro»: con el título al costado, a 1200 px los
+  // campos quedaban más angostos que a 1024 y el trabajo se cortaba.
   return (
-    <Card
+    <SectionForm
+      stacked
       titulo="Distribución de factura"
       descripcion="Indicá el importe correspondiente a cada trabajo y grúa. El resto queda sin distribuir."
     >
@@ -148,140 +152,159 @@ export function InvoiceAllocationsSection({
           return (
             <div
               key={row.id ?? index}
-              className="grid gap-3 rounded-md border p-3 sm:grid-cols-3"
+              data-invoice-allocation-card
+              className="overflow-hidden rounded-lg border"
             >
-              <Field
-                id={`${prefix}-budget`}
-                label="Trabajo"
-                error={errors[`finance.invoiceAllocations.${index}.budgetId`]}
-              >
-                <NativeSelect
-                  id={`${prefix}-budget`}
-                  className="w-full"
-                  value={row.budgetId ?? ''}
-                  onChange={(event) =>
-                    change(index, {
-                      budgetId: event.target.value || null,
-                      equipmentId: null,
-                      equipmentStatus: 'unknown',
-                    })
-                  }
-                >
-                  <NativeSelectOption value="">
-                    Sin distribuir
-                  </NativeSelectOption>
-                  {context.budgets
-                    .filter((budget) => selectedBudgetIds.includes(budget.id))
-                    .map((budget) => (
-                      <NativeSelectOption key={budget.id} value={budget.id}>
-                        N° {budget.numero} · {budget.asunto}
-                      </NativeSelectOption>
-                    ))}
-                  {row.budgetId &&
-                  !context.budgets.some(
-                    (budget) =>
-                      selectedBudgetIds.includes(budget.id) &&
-                      budget.id === row.budgetId,
-                  ) ? (
-                    <NativeSelectOption value={row.budgetId}>
-                      Trabajo anterior no disponible
-                    </NativeSelectOption>
-                  ) : null}
-                </NativeSelect>
-              </Field>
-              <Field
-                id={`${prefix}-equipment`}
-                label="Grúa"
-                error={
-                  errors[`finance.invoiceAllocations.${index}.equipmentStatus`]
-                }
-              >
-                <NativeSelect
-                  id={`${prefix}-equipment`}
-                  className="w-full"
-                  disabled={!row.budgetId}
-                  value={
-                    row.equipmentStatus === 'assigned'
-                      ? (row.equipmentId ?? '')
-                      : row.equipmentStatus
-                  }
-                  onChange={(event) => {
-                    const value = event.target.value
-                    change(
-                      index,
-                      value === 'unknown' || value === 'none'
-                        ? { equipmentStatus: value, equipmentId: null }
-                        : { equipmentStatus: 'assigned', equipmentId: value },
+              <div className="flex min-h-12 items-center justify-between gap-3 border-b bg-muted/40 py-1 pr-1 pl-3">
+                <h3 className="text-sm font-medium">
+                  Distribución {index + 1}
+                </h3>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Quitar distribución ${index + 1}`}
+                  title={`Quitar distribución ${index + 1}`}
+                  className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
+                  onClick={() =>
+                    finance.updateInvoices(
+                      rows.filter((_, rowIndex) => rowIndex !== index),
                     )
-                  }}
+                  }
                 >
-                  <NativeSelectOption value="unknown">
-                    Equipo desconocido
-                  </NativeSelectOption>
-                  <NativeSelectOption value="none">
-                    Sin equipo
-                  </NativeSelectOption>
-                  {context.equipos.map((equipment) => (
-                    <NativeSelectOption key={equipment.id} value={equipment.id}>
-                      {equipment.nombre}
-                      {equipment.activo === false ? ' · Inactiva' : ''}
-                    </NativeSelectOption>
-                  ))}
-                  {row.equipmentId &&
-                  !context.equipos.some(
-                    (equipment) => equipment.id === row.equipmentId,
-                  ) ? (
-                    <NativeSelectOption value={row.equipmentId}>
-                      Equipo anterior no disponible
-                    </NativeSelectOption>
-                  ) : null}
-                </NativeSelect>
-              </Field>
-              <Field
-                id={`${prefix}-amount`}
-                label="Importe"
-                error={errors[`finance.invoiceAllocations.${index}.amount`]}
-              >
-                <AmountInput
-                  id={`${prefix}-amount`}
-                  value={row.amount}
-                  onValueChange={(amount) => change(index, { amount })}
-                />
-              </Field>
-              {protectedHistory > BigInt(0) ? (
+                  <Trash2 aria-hidden />
+                </Button>
+              </div>
+              {/* El trabajo en su propia línea y la grúa y el importe debajo, para que el asunto y la grúa se lean enteros. */}
+              <div className="grid gap-3 p-3 @xl:grid-cols-2">
                 <Field
-                  id={`${prefix}-history`}
-                  label="Cobro anterior al sistema"
+                  id={`${prefix}-budget`}
+                  label="Trabajo"
+                  error={errors[`finance.invoiceAllocations.${index}.budgetId`]}
+                  className="@xl:col-span-2"
+                >
+                  <NativeSelect
+                    id={`${prefix}-budget`}
+                    className="w-full"
+                    value={row.budgetId ?? ''}
+                    onChange={(event) =>
+                      change(index, {
+                        budgetId: event.target.value || null,
+                        equipmentId: null,
+                        equipmentStatus: 'unknown',
+                      })
+                    }
+                  >
+                    <NativeSelectOption value="">
+                      Sin distribuir
+                    </NativeSelectOption>
+                    {context.budgets
+                      .filter((budget) => selectedBudgetIds.includes(budget.id))
+                      .map((budget) => (
+                        <NativeSelectOption key={budget.id} value={budget.id}>
+                          N° {budget.numero} · {budget.asunto}
+                        </NativeSelectOption>
+                      ))}
+                    {row.budgetId &&
+                    !context.budgets.some(
+                      (budget) =>
+                        selectedBudgetIds.includes(budget.id) &&
+                        budget.id === row.budgetId,
+                    ) ? (
+                      <NativeSelectOption value={row.budgetId}>
+                        Trabajo anterior no disponible
+                      </NativeSelectOption>
+                    ) : null}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  id={`${prefix}-equipment`}
+                  label="Grúa"
                   error={
                     errors[
-                      `finance.invoiceAllocations.${index}.historicalSettledAmount`
+                      `finance.invoiceAllocations.${index}.equipmentStatus`
                     ]
                   }
                 >
-                  <AmountInput
-                    id={`${prefix}-history`}
-                    value={row.historicalSettledAmount}
-                    onValueChange={(historicalSettledAmount) =>
-                      change(index, { historicalSettledAmount })
+                  <NativeSelect
+                    id={`${prefix}-equipment`}
+                    className="w-full"
+                    disabled={!row.budgetId}
+                    value={
+                      row.equipmentStatus === 'assigned'
+                        ? (row.equipmentId ?? '')
+                        : row.equipmentStatus
                     }
+                    onChange={(event) => {
+                      const value = event.target.value
+                      change(
+                        index,
+                        value === 'unknown' || value === 'none'
+                          ? { equipmentStatus: value, equipmentId: null }
+                          : { equipmentStatus: 'assigned', equipmentId: value },
+                      )
+                    }}
+                  >
+                    <NativeSelectOption value="unknown">
+                      Equipo desconocido
+                    </NativeSelectOption>
+                    <NativeSelectOption value="none">
+                      Sin equipo
+                    </NativeSelectOption>
+                    {context.equipos.map((equipment) => (
+                      <NativeSelectOption
+                        key={equipment.id}
+                        value={equipment.id}
+                      >
+                        {equipment.nombre}
+                        {equipment.activo === false ? ' · Inactiva' : ''}
+                      </NativeSelectOption>
+                    ))}
+                    {row.equipmentId &&
+                    !context.equipos.some(
+                      (equipment) => equipment.id === row.equipmentId,
+                    ) ? (
+                      <NativeSelectOption value={row.equipmentId}>
+                        Equipo anterior no disponible
+                      </NativeSelectOption>
+                    ) : null}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  id={`${prefix}-amount`}
+                  label="Importe"
+                  error={errors[`finance.invoiceAllocations.${index}.amount`]}
+                >
+                  <AmountInput
+                    id={`${prefix}-amount`}
+                    value={row.amount}
+                    onValueChange={(amount) => change(index, { amount })}
                   />
                 </Field>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  finance.updateInvoices(
-                    rows.filter((_, rowIndex) => rowIndex !== index),
-                  )
-                }
-              >
-                Quitar distribución {index + 1}
-              </Button>
+                {protectedHistory > BigInt(0) ? (
+                  <Field
+                    id={`${prefix}-history`}
+                    label="Cobro anterior al sistema"
+                    error={
+                      errors[
+                        `finance.invoiceAllocations.${index}.historicalSettledAmount`
+                      ]
+                    }
+                  >
+                    <AmountInput
+                      id={`${prefix}-history`}
+                      value={row.historicalSettledAmount}
+                      onValueChange={(historicalSettledAmount) =>
+                        change(index, { historicalSettledAmount })
+                      }
+                    />
+                  </Field>
+                ) : null}
+              </div>
             </div>
           )
         })}
-        <Button type="button" variant="outline" onClick={add}>
+        <Button type="button" variant="outline" className="w-fit" onClick={add}>
           Agregar distribución
         </Button>
         <BalanceLineView id="invoice-allocations-balance" line={balance} />
@@ -298,6 +321,6 @@ export function InvoiceAllocationsSection({
           conserva el dato pendiente.
         </p>
       </div>
-    </Card>
+    </SectionForm>
   )
 }

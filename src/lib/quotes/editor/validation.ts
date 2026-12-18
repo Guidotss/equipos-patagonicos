@@ -6,7 +6,7 @@ import { isUuid } from '@/lib/validation'
 import { z } from 'zod'
 import { schemaData, schemaItem } from '../data'
 import { EDITOR_STATUSES, EDITOR_FORMATS, EDITOR_ORIGINS } from './constants'
-import { nextUpdateInText } from './next-update'
+import { errorNextUpdate, nextUpdateInText } from './next-update'
 import type { PayloadSave, StatusEditor } from './types'
 
 const textFree = z.string().max(20_000)
@@ -209,11 +209,35 @@ const schemaEditor = z.object({
     .refine((id) => id === null || isUuid(id), 'Cotización anterior inválida'),
 })
 
+// Lo que usa la regla de la próxima actualización. Se revisa aparte (con lo mínimo) para no tirar con un estado mal
+// formado y para informarla junto con los demás errores (un refine del esquema no corre si otro campo falló).
+const schemaNextUpdateInputs = z.object({
+  asunto: z.string(),
+  intro: z.string(),
+  items: z.array(z.object({ descripcion: z.string() })),
+  bloques: z.array(
+    z.object({
+      titulo: z.string(),
+      contenido: z.string(),
+      hidden: z.boolean(),
+    }),
+  ),
+  proximaActualizacion: z.string(),
+  fecha: z.string(),
+})
+
+function errorNextUpdateOf(state: unknown): string | null {
+  const parsed = schemaNextUpdateInputs.safeParse(state)
+  return parsed.success ? errorNextUpdate(parsed.data) : null
+}
+
 /**
  * Valida el estado y arma los parámetros de guardar_cotizacion. p_datos lleva la cabecera COMPLETA porque la RPC
  * pisa con vacío lo que no se manda. Los uuid vacíos van como null; el mes elegido llena
  * fecha_proxima_actualizacion ('YYYY-MM-01') y el texto datos.proxima_actualizacion; los bloques ocultos viajan
- * con oculto: true. Lo usan la Server Action (que no confía en lo que manda el navegador) y hayCambios.
+ * con oculto: true. Si el texto usa la próxima actualización, el mes no puede ser anterior al de la fecha (decisión 7):
+ * se revisa aparte del esquema para informarlo junto con los demás errores. Lo usan la Server Action (que no confía en
+ * lo que manda el navegador) y hayCambios.
  */
 export function payloadSave(
   state: StatusEditor,
@@ -221,7 +245,14 @@ export function payloadSave(
   | { ok: true; payload: PayloadSave }
   | { ok: false; errors: Record<string, string> } {
   const result = schemaEditor.safeParse(state)
-  if (!result.success) return { ok: false, errors: errorsByPath(result.error) }
+  const nextUpdate = errorNextUpdateOf(state)
+  if (!result.success || nextUpdate) {
+    const errors: Record<string, string> = result.success
+      ? {}
+      : errorsByPath(result.error)
+    if (nextUpdate) errors.proximaActualizacion ??= nextUpdate
+    return { ok: false, errors }
+  }
   const valid = result.data
   return {
     ok: true,

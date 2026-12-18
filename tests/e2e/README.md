@@ -66,7 +66,7 @@ En GitHub, **Actions → Verificación → Run workflow** permite iniciar el wor
 | `quote-preview.spec.ts` | Vista previa sin guardar, autenticación y PDF actual frente al último envío. |
 | `quote-pdf.spec.ts` | Descarga del PDF, nombre del archivo y acceso con sesión. |
 | `closing-quotes.spec.ts` | Carga de PDF existente, seguimiento, plantillas, reutilización y preparación de OC. |
-| `documents.spec.ts` | Presupuesto directo → OC → remito → factura → pago; saldos, anulación, restauración y archivos múltiples. |
+| `documents.spec.ts` | Presupuesto directo → OC → remito → factura → pago; saldos, anulación, restauración, archivos múltiples y cambio de tipo de un documento guardado. |
 | `home.spec.ts` | Colas de Inicio, búsqueda global, acciones de facturación y cobro, y omitir, deshacer y volver a mostrar pendientes. |
 | `grids.spec.ts` | Paginación, filtros, navegación y edición en grillas de escritorio y móvil. |
 | `settings.spec.ts` | Firmantes, equipos, plantillas y datos de empresa. |

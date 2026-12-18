@@ -29,6 +29,7 @@ export function ClientForm({
             back="/clientes"
             textButton={textButton}
             pendiente={pending}
+            lost={initial ? 'los cambios del cliente' : 'el cliente nuevo'}
             detail={
               initial
                 ? undefined

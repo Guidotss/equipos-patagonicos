@@ -1,13 +1,15 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import { AmountInput } from '@/components/form/amount-input'
-import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
+import { SectionForm } from '@/components/form/structure-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import type { PaymentInstrument } from '@/lib/finance/contracts'
 import {
   PAYMENT_KIND_LABELS as KINDS,
+  paymentInstrumentLabels,
   paymentStatusOptionLabel,
   settledOnLabel,
 } from '@/lib/finance/labels'
@@ -15,18 +17,18 @@ import type { DocumentFinanceState } from './use-document-finance'
 import type { InstrumentStatusError } from './use-document-form'
 import { paymentInstrumentsLine } from './document-finance-model'
 import { BalanceLineView } from './balance-line'
+import {
+  PaymentInstrumentStatus,
+  type StatusHandler,
+} from './payment-instrument-status'
 
-type StatusHandler = (
-  instrument: PaymentInstrument,
-  status: PaymentInstrument['status'],
-  date: string | null,
-  reason: string,
-) => Promise<void>
 type Props = {
   finance: DocumentFinanceState
   /** «Monto de la orden de pago», tal como está escrito. */
   total: string
   persistedIds: Set<string>
+  /** Hay cambios o archivos sin guardar: acreditar, rechazar y revertir piden guardar antes. */
+  unsaved: boolean
   onStatus: StatusHandler
   errors: Record<string, InstrumentStatusError>
   fieldErrors: Record<string, string>
@@ -43,13 +45,13 @@ function CheckReplacement({
   const id = `replacement-${instrument.id}`
   if (finance.replacedInstruments.has(instrument.id))
     return (
-      <p className="text-sm text-muted-foreground sm:col-span-2 lg:col-span-4">
+      <p className="text-sm text-muted-foreground">
         Cheque conservado como anulado. Completá el nuevo medio y el motivo del
         reemplazo.
       </p>
     )
   return (
-    <div className="flex flex-col gap-3 sm:col-span-2 lg:col-span-4">
+    <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         El cheque conserva su evidencia. Reemplazarlo lo anula y traslada sus
         destinos a un medio nuevo; requiere motivo al guardar.
@@ -73,6 +75,7 @@ function CheckReplacement({
       <Button
         type="button"
         variant="outline"
+        className="w-fit"
         disabled={!kind}
         onClick={() =>
           finance.replaceInstrument(
@@ -87,123 +90,18 @@ function CheckReplacement({
   )
 }
 
-function PaymentStatusActions({
-  instrument,
-  onStatus,
-  error,
-}: {
-  instrument: PaymentInstrument
-  onStatus: StatusHandler
-  error?: InstrumentStatusError
-}) {
-  const [date, setDate] = useState('')
-  const [reason, setReason] = useState('')
-  const previousStatus = useRef(instrument.status)
-  const container = useRef<HTMLDivElement>(null)
-  const dateInput = useRef<HTMLInputElement>(null)
-  const dateError = error && 'settledOn' in error ? error.settledOn : undefined
-  useLayoutEffect(() => {
-    if (previousStatus.current !== instrument.status) container.current?.focus()
-    previousStatus.current = instrument.status
-  }, [instrument.status])
-  useLayoutEffect(() => {
-    if (error && 'settledOn' in error) dateInput.current?.focus()
-  }, [error])
-  if (instrument.status === 'voided') return null
-  const isTransfer = instrument.kind === 'transfer'
-  const id = `payment-action-${instrument.id}`
-  return (
-    <div
-      ref={container}
-      tabIndex={-1}
-      className="flex flex-col gap-3 sm:col-span-2 lg:col-span-4"
-    >
-      {instrument.status === 'pending' ? (
-        <Field
-          id={`${id}-date`}
-          label="Fecha de acreditación"
-          error={dateError}
-        >
-          <Input
-            ref={dateInput}
-            id={`${id}-date`}
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-          />
-        </Field>
-      ) : null}
-      <Field id={`${id}-reason`} label="Motivo de la acción">
-        <Input
-          id={`${id}-reason`}
-          maxLength={2000}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-        />
-      </Field>
-      {error && 'message' in error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error.message}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        {instrument.status === 'pending' ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!date}
-              onClick={() =>
-                onStatus(
-                  instrument,
-                  isTransfer ? 'confirmed' : 'cleared',
-                  date,
-                  reason,
-                )
-              }
-            >
-              {isTransfer ? 'Acreditar transferencia' : 'Acreditar cheque'}
-            </Button>
-            {!isTransfer ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onStatus(instrument, 'rejected', null, reason)}
-              >
-                Rechazar cheque
-              </Button>
-            ) : null}
-          </>
-        ) : null}
-        {instrument.status === 'cleared' ||
-        instrument.status === 'rejected' ||
-        (isTransfer &&
-          instrument.status === 'confirmed' &&
-          instrument.dueOn) ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!reason.trim()}
-            onClick={() => onStatus(instrument, 'pending', null, reason)}
-          >
-            Revertir estado
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
 export function PaymentInstrumentsSection({
   finance,
   total,
   persistedIds,
+  unsaved,
   onStatus,
   errors,
   fieldErrors,
 }: Props) {
   const [newKind, setNewKind] = useState('')
   const rows = finance.snapshot.paymentInstruments
+  const labels = paymentInstrumentLabels(rows, persistedIds)
   const isTerminalCheck = (row: PaymentInstrument) =>
     persistedIds.has(row.id) &&
     row.kind === 'check' &&
@@ -238,8 +136,11 @@ export function PaymentInstrumentsSection({
     ])
     setNewKind('')
   }
+  // A todo el ancho de la hoja (como la ref. 19): con el título al costado, a 1200 px los campos quedaban más angostos
+  // que a 1024 y los importes se cortaban.
   return (
-    <Card
+    <SectionForm
+      stacked
       titulo="Medios de pago"
       descripcion="Ingresá cada medio con su fecha de acreditación (en una retención, la fecha de la retención). Lo que está por acreditar todavía no cuenta como cobrado."
     >
@@ -250,196 +151,221 @@ export function PaymentInstrumentsSection({
           return (
             <div
               key={row.id}
-              className="grid gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-4"
+              data-instrument-card
+              className="overflow-hidden rounded-lg border"
             >
-              <Field id={`${prefix}-kind`} label="Medio">
-                <NativeSelect
-                  id={`${prefix}-kind`}
-                  className="w-full"
-                  disabled={terminal}
-                  value={row.kind}
-                  onChange={(event) => {
-                    const kind = event.target.value as PaymentInstrument['kind']
-                    change(index, {
-                      kind,
-                      status: kind === 'check' ? 'pending' : 'confirmed',
-                      settledOn: null,
-                      dueOn: null,
-                    })
-                  }}
-                >
-                  {Object.entries(KINDS)
-                    .filter(
-                      ([kind]) =>
-                        kind !== 'legacy_unidentified' || row.kind === kind,
-                    )
-                    .map(([kind, label]) => (
-                      <NativeSelectOption key={kind} value={kind}>
-                        {label}
-                      </NativeSelectOption>
-                    ))}
-                </NativeSelect>
-              </Field>
-              <Field
-                id={`${prefix}-amount`}
-                label="Importe"
-                error={
-                  fieldErrors[`finance.paymentInstruments.${index}.amount`]
-                }
-              >
-                <AmountInput
-                  id={`${prefix}-amount`}
-                  disabled={terminal}
-                  value={row.amount}
-                  onValueChange={(amount) => change(index, { amount })}
-                />
-              </Field>
-              <Field
-                id={`${prefix}-status`}
-                label={
-                  row.kind === 'transfer' && !persistedIds.has(row.id)
-                    ? 'Acreditación'
-                    : 'Estado'
-                }
-              >
-                <NativeSelect
-                  id={`${prefix}-status`}
-                  className="w-full"
-                  value={row.status}
-                  disabled={
-                    persistedIds.has(row.id) ||
-                    !['check', 'transfer'].includes(row.kind)
-                  }
-                  onChange={(event) =>
-                    change(index, {
-                      status: event.target.value as PaymentInstrument['status'],
-                      settledOn: null,
-                      dueOn:
-                        event.target.value === 'pending' ? row.dueOn : null,
-                    })
-                  }
-                >
-                  {(row.kind === 'check' && !persistedIds.has(row.id)
-                    ? ['pending', 'cleared']
-                    : row.kind === 'transfer' && !persistedIds.has(row.id)
-                      ? ['confirmed', 'pending']
-                      : [row.status]
-                  ).map((status) => (
-                    <NativeSelectOption key={status} value={status}>
-                      {paymentStatusOptionLabel(
-                        row.kind,
-                        status as PaymentInstrument['status'],
-                        !persistedIds.has(row.id),
-                      )}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-              {['confirmed', 'cleared'].includes(row.status) ||
-              (terminal && row.settledOn) ? (
-                <Field
-                  id={`${prefix}-settled`}
-                  label={settledOnLabel(row.kind)}
-                  error={
-                    fieldErrors[`finance.paymentInstruments.${index}.settledOn`]
-                  }
-                >
-                  <Input
-                    id={`${prefix}-settled`}
-                    type="date"
-                    disabled={terminal}
-                    value={row.settledOn ?? ''}
-                    onChange={(event) =>
-                      change(index, { settledOn: event.target.value || null })
-                    }
-                  />
-                </Field>
-              ) : null}
-              {row.kind === 'transfer' && row.status === 'pending' ? (
-                <Field
-                  id={`${prefix}-due`}
-                  label="Fecha programada"
-                  error={
-                    fieldErrors[`finance.paymentInstruments.${index}.dueOn`]
-                  }
-                >
-                  <Input
-                    id={`${prefix}-due`}
-                    type="date"
-                    value={row.dueOn ?? ''}
-                    onChange={(event) =>
-                      change(index, { dueOn: event.target.value || null })
-                    }
-                  />
-                </Field>
-              ) : null}
-              {row.kind === 'check' ? (
-                <>
-                  <Field id={`${prefix}-reference`} label="Referencia">
-                    <Input
-                      id={`${prefix}-reference`}
+              {/* El mismo rótulo que el medio tiene en «Destino del cobro». */}
+              <div className="flex min-h-12 items-center justify-between gap-3 border-b bg-muted/40 py-1 pr-1 pl-3">
+                <h3 className="min-w-0 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">
+                  {labels.get(row.id)}
+                </h3>
+                {terminal ? null : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Quitar medio ${index + 1}`}
+                    title={`Quitar medio ${index + 1}`}
+                    className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
+                    onClick={() => finance.removeInstrument(row.id)}
+                  >
+                    <Trash2 aria-hidden />
+                  </Button>
+                )}
+              </div>
+              <div className="space-y-3 p-3">
+                <div className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-4">
+                  <Field id={`${prefix}-kind`} label="Medio">
+                    <NativeSelect
+                      id={`${prefix}-kind`}
+                      className="w-full"
                       disabled={terminal}
-                      value={row.reference}
-                      onChange={(event) =>
-                        change(index, { reference: event.target.value })
-                      }
+                      value={row.kind}
+                      onChange={(event) => {
+                        const kind = event.target
+                          .value as PaymentInstrument['kind']
+                        change(index, {
+                          kind,
+                          status: kind === 'check' ? 'pending' : 'confirmed',
+                          settledOn: null,
+                          dueOn: null,
+                        })
+                      }}
+                    >
+                      {Object.entries(KINDS)
+                        .filter(
+                          ([kind]) =>
+                            kind !== 'legacy_unidentified' || row.kind === kind,
+                        )
+                        .map(([kind, label]) => (
+                          <NativeSelectOption key={kind} value={kind}>
+                            {label}
+                          </NativeSelectOption>
+                        ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field
+                    id={`${prefix}-amount`}
+                    label="Importe"
+                    error={
+                      fieldErrors[`finance.paymentInstruments.${index}.amount`]
+                    }
+                  >
+                    <AmountInput
+                      id={`${prefix}-amount`}
+                      disabled={terminal}
+                      value={row.amount}
+                      onValueChange={(amount) => change(index, { amount })}
                     />
                   </Field>
-                  <Field id={`${prefix}-bank`} label="Banco">
-                    <Input
-                      id={`${prefix}-bank`}
-                      disabled={terminal}
-                      value={row.bank}
-                      onChange={(event) =>
-                        change(index, { bank: event.target.value })
+                  <Field
+                    id={`${prefix}-status`}
+                    label={
+                      row.kind === 'transfer' && !persistedIds.has(row.id)
+                        ? 'Acreditación'
+                        : 'Estado'
+                    }
+                  >
+                    <NativeSelect
+                      id={`${prefix}-status`}
+                      className="w-full"
+                      value={row.status}
+                      disabled={
+                        persistedIds.has(row.id) ||
+                        !['check', 'transfer'].includes(row.kind)
                       }
-                    />
-                  </Field>
-                  <Field id={`${prefix}-received`} label="Fecha de recepción">
-                    <Input
-                      id={`${prefix}-received`}
-                      disabled={terminal}
-                      type="date"
-                      value={row.receivedOn ?? ''}
                       onChange={(event) =>
                         change(index, {
-                          receivedOn: event.target.value || null,
+                          status: event.target
+                            .value as PaymentInstrument['status'],
+                          settledOn: null,
+                          dueOn:
+                            event.target.value === 'pending' ? row.dueOn : null,
                         })
                       }
-                    />
+                    >
+                      {(row.kind === 'check' && !persistedIds.has(row.id)
+                        ? ['pending', 'cleared']
+                        : row.kind === 'transfer' && !persistedIds.has(row.id)
+                          ? ['confirmed', 'pending']
+                          : [row.status]
+                      ).map((status) => (
+                        <NativeSelectOption key={status} value={status}>
+                          {paymentStatusOptionLabel(
+                            row.kind,
+                            status as PaymentInstrument['status'],
+                            !persistedIds.has(row.id),
+                          )}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                   </Field>
-                  <Field id={`${prefix}-due`} label="Vencimiento">
-                    <Input
-                      id={`${prefix}-due`}
-                      disabled={terminal}
-                      type="date"
-                      value={row.dueOn ?? ''}
-                      onChange={(event) =>
-                        change(index, { dueOn: event.target.value || null })
+                  {['confirmed', 'cleared'].includes(row.status) ||
+                  (terminal && row.settledOn) ? (
+                    <Field
+                      id={`${prefix}-settled`}
+                      label={settledOnLabel(row.kind)}
+                      error={
+                        fieldErrors[
+                          `finance.paymentInstruments.${index}.settledOn`
+                        ]
                       }
-                    />
-                  </Field>
-                </>
-              ) : null}
-              {(row.kind === 'check' || row.kind === 'transfer') &&
-              persistedIds.has(row.id) ? (
-                <PaymentStatusActions
-                  instrument={row}
-                  onStatus={onStatus}
-                  error={errors[row.id]}
-                />
-              ) : null}
-              {terminal ? (
-                <CheckReplacement instrument={row} finance={finance} />
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => finance.removeInstrument(row.id)}
-                >
-                  Quitar medio {index + 1}
-                </Button>
-              )}
+                    >
+                      <Input
+                        id={`${prefix}-settled`}
+                        type="date"
+                        disabled={terminal}
+                        value={row.settledOn ?? ''}
+                        onChange={(event) =>
+                          change(index, {
+                            settledOn: event.target.value || null,
+                          })
+                        }
+                      />
+                    </Field>
+                  ) : null}
+                  {row.kind === 'transfer' && row.status === 'pending' ? (
+                    <Field
+                      id={`${prefix}-due`}
+                      label="Fecha programada"
+                      error={
+                        fieldErrors[`finance.paymentInstruments.${index}.dueOn`]
+                      }
+                    >
+                      <Input
+                        id={`${prefix}-due`}
+                        type="date"
+                        value={row.dueOn ?? ''}
+                        onChange={(event) =>
+                          change(index, { dueOn: event.target.value || null })
+                        }
+                      />
+                    </Field>
+                  ) : null}
+                  {row.kind === 'check' ? (
+                    <>
+                      <Field id={`${prefix}-reference`} label="Referencia">
+                        <Input
+                          id={`${prefix}-reference`}
+                          disabled={terminal}
+                          value={row.reference}
+                          onChange={(event) =>
+                            change(index, { reference: event.target.value })
+                          }
+                        />
+                      </Field>
+                      <Field id={`${prefix}-bank`} label="Banco">
+                        <Input
+                          id={`${prefix}-bank`}
+                          disabled={terminal}
+                          value={row.bank}
+                          onChange={(event) =>
+                            change(index, { bank: event.target.value })
+                          }
+                        />
+                      </Field>
+                      <Field
+                        id={`${prefix}-received`}
+                        label="Fecha de recepción"
+                      >
+                        <Input
+                          id={`${prefix}-received`}
+                          disabled={terminal}
+                          type="date"
+                          value={row.receivedOn ?? ''}
+                          onChange={(event) =>
+                            change(index, {
+                              receivedOn: event.target.value || null,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field id={`${prefix}-due`} label="Vencimiento">
+                        <Input
+                          id={`${prefix}-due`}
+                          disabled={terminal}
+                          type="date"
+                          value={row.dueOn ?? ''}
+                          onChange={(event) =>
+                            change(index, { dueOn: event.target.value || null })
+                          }
+                        />
+                      </Field>
+                    </>
+                  ) : null}
+                </div>
+                {persistedIds.has(row.id) ? (
+                  <PaymentInstrumentStatus
+                    instrument={row}
+                    unsaved={unsaved}
+                    onStatus={onStatus}
+                    error={errors[row.id]}
+                  />
+                ) : null}
+                {terminal ? (
+                  <CheckReplacement instrument={row} finance={finance} />
+                ) : null}
+              </div>
             </div>
           )
         })}
@@ -474,6 +400,6 @@ export function PaymentInstrumentsSection({
           line={paymentInstrumentsLine(rows, total)}
         />
       </div>
-    </Card>
+    </SectionForm>
   )
 }

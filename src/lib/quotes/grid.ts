@@ -171,6 +171,56 @@ export function neighborOnRemove(
   return (items[index - 1] ?? items[index + 1])?.clave ?? null
 }
 
+/**
+ * El orden que recuerda la grilla para «Deshacer»: las claves de ahora, con las de las filas que ya no están puestas
+ * detrás de la que tenían arriba en `previous` (o al principio). Se actualiza en cada borrado, así un ítem borrado
+ * después de otro sabe dónde estaba aquel (ver restoreItem en el reducer).
+ */
+export function orderWithRemoved(
+  previous: string[],
+  current: string[],
+): string[] {
+  const present = new Set(current)
+  const result = [...current]
+  let anchor: string | null = null
+  for (const key of previous) {
+    if (!present.has(key) && !result.includes(key)) {
+      result.splice(anchor === null ? 0 : result.indexOf(anchor) + 1, 0, key)
+    }
+    anchor = key
+  }
+  return result
+}
+
+/** Las otras filas de la racha (sección consecutiva) de `key`: al deshacer su borrado vuelve con el nombre de ellas. */
+export function sectionMates(items: ItemGrid[], key: string): string[] {
+  const index = items.findIndex((item) => item.clave === key)
+  if (index < 0) return []
+  const section = items[index].seccion
+  let start = index
+  while (start > 0 && items[start - 1].seccion === section) start--
+  let end = index
+  while (end < items.length - 1 && items[end + 1].seccion === section) end++
+  return items
+    .slice(start, end + 1)
+    .map((item) => item.clave)
+    .filter((other) => other !== key)
+}
+
+/**
+ * Texto del aviso al eliminar un ítem: nombra la descripción (recortada), no el número, que cambia en cuanto se borra
+ * o se mueve otra fila.
+ */
+export function removedItemMessage(description: string): string {
+  const text = description.replace(/\s+/g, ' ').trim()
+  if (!text) return 'Se eliminó un ítem sin descripción'
+  if (text.length <= 48) return `Se eliminó «${text}»`
+  // Recortada en la última palabra entera que entra.
+  const cut = text.slice(0, 48)
+  const space = cut.lastIndexOf(' ')
+  return `Se eliminó «${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s(,.;:-]+$/, '')}…»`
+}
+
 /** Las claves de la racha concreta, aunque otra sección tenga el mismo nombre. */
 export function sectionItemKeys(items: ItemGrid[], key: string): string[] {
   const start = items.findIndex((item) => item.clave === key)

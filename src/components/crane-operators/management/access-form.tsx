@@ -10,6 +10,7 @@ import {
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { updateStaffCraneOperatorAccess } from '@/app/(crane-management)/crane-operators/actions'
+import { useUnsavedChanges } from '@/components/app-shell/use-unsaved-changes'
 import { Field } from '@/components/form/field'
 import { SectionForm } from '@/components/form/structure-form'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,9 @@ export function AccessForm({ operator }: { operator: ManagedCraneOperator }) {
   const [pending, startTransition] = useTransition()
   const saving = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
+  useUnsavedChanges(active !== operator.active, {
+    what: 'el cambio de acceso del gruista',
+  })
 
   useEffect(() => {
     if (!message) return

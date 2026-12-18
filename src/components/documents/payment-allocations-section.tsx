@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
+import { Trash2 } from 'lucide-react'
 import { AmountInput } from '@/components/form/amount-input'
-import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
+import { SectionForm } from '@/components/form/structure-form'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -10,10 +11,10 @@ import {
   parseAmountCents,
 } from '@/lib/finance/amounts'
 import type { PaymentAllocation } from '@/lib/finance/contracts'
-import { PAYMENT_KIND_LABELS } from '@/lib/finance/labels'
+import { paymentInstrumentLabels } from '@/lib/finance/labels'
 import type { DocumentContext } from '@/lib/documents/screens'
 import type { DocumentFinanceState } from './use-document-finance'
-import { paymentInvoiceCapacity } from './payment-capacity'
+import { paymentInvoiceLedger } from './payment-capacity'
 import { suggestPaymentAllocations } from './payment-allocation-suggestion'
 import {
   changeAllocationBudget,
@@ -47,6 +48,7 @@ export function PaymentAllocationsSection({
   const { paymentAllocations: rows, paymentInstruments: instruments } =
     finance.snapshot
   const active = instruments.filter((item) => item.status !== 'voided')
+  const labels = paymentInstrumentLabels(instruments, persistedIds)
   const totals = paymentOrderTotals(instruments, rows)
   function change(index: number, patch: Partial<PaymentAllocation>) {
     finance.updateAllocations(
@@ -55,10 +57,23 @@ export function PaymentAllocationsSection({
       ),
     )
   }
-  const capacity = useMemo(
-    () => paymentInvoiceCapacity(context, persistedIds, finance.snapshot),
+  const ledger = useMemo(
+    () => paymentInvoiceLedger(context, persistedIds, finance.snapshot),
     [context, persistedIds, finance.snapshot],
   )
+  const { capacity } = ledger
+  const balances = ledger.balances()
+  const balancesId = useId()
+  const invoiceName = (invoiceId: string) => {
+    const invoice = context.facturas.find((item) => item.id === invoiceId)
+    return invoice
+      ? paymentInvoiceOptionLabel(invoice, null)
+      : 'Factura anulada o no disponible'
+  }
+  const budgetName = (budgetId: string) => {
+    const budget = context.budgets.find((item) => item.id === budgetId)
+    return budget ? `N° ${budget.numero}` : 'Trabajo no disponible'
+  }
   const suggestion = useMemo(
     () =>
       suggestPaymentAllocations(
@@ -69,8 +84,11 @@ export function PaymentAllocationsSection({
       ),
     [context, selectedBudgetIds, finance.snapshot, documentId],
   )
+  // A todo el ancho de la hoja y en dos líneas por destino (medio e importe; trabajo y factura) para que el medio, el
+  // trabajo y el número de factura se lean enteros.
   return (
-    <Card
+    <SectionForm
+      stacked
       titulo="Destino del cobro"
       descripcion="Asigná cada porción de un medio a un trabajo y, si corresponde, aplicala a una factura."
     >
@@ -110,172 +128,200 @@ export function PaymentAllocationsSection({
           return (
             <div
               key={row.id ?? index}
-              className="grid gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-4"
+              data-allocation-card
+              className="overflow-hidden rounded-lg border"
             >
-              <Field id={`${prefix}-instrument`} label="Medio">
-                <NativeSelect
-                  id={`${prefix}-instrument`}
-                  className="w-full"
-                  value={row.instrumentId}
-                  onChange={(event) =>
-                    change(index, { instrumentId: event.target.value })
-                  }
-                >
-                  {active.map((item, number) => (
-                    <NativeSelectOption key={item.id} value={item.id}>
-                      {PAYMENT_KIND_LABELS[item.kind]} {number + 1}
-                    </NativeSelectOption>
-                  ))}
-                  {!active.some((item) => item.id === row.instrumentId) ? (
-                    <NativeSelectOption value={row.instrumentId}>
-                      Medio anulado o no disponible
-                    </NativeSelectOption>
-                  ) : null}
-                </NativeSelect>
-              </Field>
-              <Field
-                id={`${prefix}-budget`}
-                label="Trabajo"
-                error={errors[`finance.paymentAllocations.${index}.budgetId`]}
-              >
-                <NativeSelect
-                  id={`${prefix}-budget`}
-                  className="w-full"
-                  value={row.budgetId ?? ''}
-                  onChange={(event) =>
-                    change(
-                      index,
-                      changeAllocationBudget(
-                        row,
-                        event.target.value || null,
-                        persistedAllocations,
-                      ),
-                    )
-                  }
-                >
-                  {/* La base solo acepta un destino sin trabajo si es el heredado guardado, con su medio y su factura. */}
-                  <NativeSelectOption value="" disabled={!legacyUnknown}>
-                    {legacyUnknown
-                      ? 'Trabajo desconocido (anterior al sistema)'
-                      : 'Elegí un trabajo'}
-                  </NativeSelectOption>
-                  {context.budgets
-                    .filter((item) => selectedBudgetIds.includes(item.id))
-                    .map((item) => (
-                      <NativeSelectOption key={item.id} value={item.id}>
-                        N° {item.numero} · {item.asunto}
-                      </NativeSelectOption>
-                    ))}
-                  {row.budgetId &&
-                  !context.budgets.some(
-                    (item) =>
-                      selectedBudgetIds.includes(item.id) &&
-                      item.id === row.budgetId,
-                  ) ? (
-                    <NativeSelectOption value={row.budgetId}>
-                      Trabajo anterior no disponible
-                    </NativeSelectOption>
-                  ) : null}
-                </NativeSelect>
-              </Field>
-              <Field id={`${prefix}-invoice`} label="Factura (opcional)">
-                <NativeSelect
-                  id={`${prefix}-invoice`}
-                  className="w-full"
-                  value={row.invoiceId ?? ''}
-                  onChange={(event) =>
-                    change(index, { invoiceId: event.target.value || null })
-                  }
-                >
-                  <NativeSelectOption value="">Sin factura</NativeSelectOption>
-                  {context.facturas
-                    .filter(
-                      (item) =>
-                        item.id &&
-                        item.tipo_comprobante !== 'NC' &&
-                        (item.id === row.invoiceId ||
-                          capacity(item.id, row) > BigInt(0)),
-                    )
-                    .map((item) => (
-                      <NativeSelectOption key={item.id} value={item.id!}>
-                        {paymentInvoiceOptionLabel(
-                          item,
-                          row.budgetId ? capacity(item.id!, row) : null,
-                        )}
-                      </NativeSelectOption>
-                    ))}
-                  {row.invoiceId &&
-                  !context.facturas.some(
-                    (item) => item.id === row.invoiceId,
-                  ) ? (
-                    <NativeSelectOption value={row.invoiceId}>
-                      Factura anulada o no disponible
-                    </NativeSelectOption>
-                  ) : null}
-                </NativeSelect>
-              </Field>
-              <Field
-                id={`${prefix}-amount`}
-                label="Importe"
-                error={errors[`finance.paymentAllocations.${index}.amount`]}
-              >
-                <AmountInput
-                  id={`${prefix}-amount`}
-                  value={row.amount}
-                  onValueChange={(amount) => change(index, { amount })}
-                />
-              </Field>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  finance.updateAllocations(
-                    rows.filter((_, rowIndex) => rowIndex !== index),
-                  )
-                }
-              >
-                Quitar destino {index + 1}
-              </Button>
-              {(!row.invoiceId ||
-                context.documentos.some(
-                  (item) =>
-                    item.id === row.invoiceId &&
-                    item.tipo === 'factura' &&
-                    item.deleted_at,
-                )) &&
-              row.budgetId &&
-              row.id &&
-              persistedAllocations.some(
-                (item) =>
-                  item.id === row.id &&
-                  item.instrumentId === row.instrumentId &&
-                  item.budgetId === row.budgetId &&
-                  item.invoiceId === row.invoiceId,
-              ) &&
-              persistedIds.has(row.instrumentId) &&
-              instruments.some(
-                (item) =>
-                  item.id === row.instrumentId &&
-                  ['confirmed', 'cleared', 'legacy_recognized'].includes(
-                    item.status,
-                  ),
-              ) ? (
+              <div className="flex min-h-12 items-center justify-between gap-3 border-b bg-muted/40 py-1 pr-1 pl-3">
+                <h3 className="text-sm font-medium">Destino {index + 1}</h3>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Quitar destino ${index + 1}`}
+                  title={`Quitar destino ${index + 1}`}
+                  className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
                   onClick={() =>
-                    document.getElementById(`${prefix}-invoice`)?.focus()
+                    finance.updateAllocations(
+                      rows.filter((_, rowIndex) => rowIndex !== index),
+                    )
                   }
                 >
-                  Aplicar a una factura
+                  <Trash2 aria-hidden />
                 </Button>
-              ) : null}
+              </div>
+              <div className="grid gap-3 p-3 @xl:grid-cols-6">
+                <Field
+                  id={`${prefix}-instrument`}
+                  label="Medio"
+                  className="@xl:col-span-4"
+                >
+                  <NativeSelect
+                    id={`${prefix}-instrument`}
+                    className="w-full"
+                    value={row.instrumentId}
+                    onChange={(event) =>
+                      change(index, { instrumentId: event.target.value })
+                    }
+                  >
+                    {active.map((item) => (
+                      <NativeSelectOption key={item.id} value={item.id}>
+                        {labels.get(item.id)}
+                      </NativeSelectOption>
+                    ))}
+                    {!active.some((item) => item.id === row.instrumentId) ? (
+                      <NativeSelectOption value={row.instrumentId}>
+                        {labels.has(row.instrumentId)
+                          ? `${labels.get(row.instrumentId)} · anulado`
+                          : 'Medio anulado o no disponible'}
+                      </NativeSelectOption>
+                    ) : null}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  id={`${prefix}-amount`}
+                  label="Importe"
+                  error={errors[`finance.paymentAllocations.${index}.amount`]}
+                  className="@xl:col-span-2"
+                >
+                  <AmountInput
+                    id={`${prefix}-amount`}
+                    value={row.amount}
+                    onValueChange={(amount) => change(index, { amount })}
+                  />
+                </Field>
+                <Field
+                  id={`${prefix}-budget`}
+                  label="Trabajo"
+                  error={errors[`finance.paymentAllocations.${index}.budgetId`]}
+                  className="@xl:col-span-6 @3xl:col-span-3"
+                >
+                  <NativeSelect
+                    id={`${prefix}-budget`}
+                    className="w-full"
+                    value={row.budgetId ?? ''}
+                    onChange={(event) =>
+                      change(
+                        index,
+                        changeAllocationBudget(
+                          row,
+                          event.target.value || null,
+                          persistedAllocations,
+                        ),
+                      )
+                    }
+                  >
+                    {/* La base solo acepta un destino sin trabajo si es el heredado guardado, con su medio y su factura. */}
+                    <NativeSelectOption value="" disabled={!legacyUnknown}>
+                      {legacyUnknown
+                        ? 'Trabajo desconocido (anterior al sistema)'
+                        : 'Elegí un trabajo'}
+                    </NativeSelectOption>
+                    {context.budgets
+                      .filter((item) => selectedBudgetIds.includes(item.id))
+                      .map((item) => (
+                        <NativeSelectOption key={item.id} value={item.id}>
+                          N° {item.numero} · {item.asunto}
+                        </NativeSelectOption>
+                      ))}
+                    {row.budgetId &&
+                    !context.budgets.some(
+                      (item) =>
+                        selectedBudgetIds.includes(item.id) &&
+                        item.id === row.budgetId,
+                    ) ? (
+                      <NativeSelectOption value={row.budgetId}>
+                        Trabajo anterior no disponible
+                      </NativeSelectOption>
+                    ) : null}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  id={`${prefix}-invoice`}
+                  label="Factura (opcional)"
+                  className="@xl:col-span-6 @3xl:col-span-3"
+                >
+                  <NativeSelect
+                    id={`${prefix}-invoice`}
+                    className="w-full"
+                    value={row.invoiceId ?? ''}
+                    onChange={(event) =>
+                      change(index, { invoiceId: event.target.value || null })
+                    }
+                  >
+                    <NativeSelectOption value="">
+                      Sin factura
+                    </NativeSelectOption>
+                    {context.facturas
+                      .filter(
+                        (item) =>
+                          item.id &&
+                          item.tipo_comprobante !== 'NC' &&
+                          (item.id === row.invoiceId ||
+                            capacity(item.id, row) > BigInt(0)),
+                      )
+                      .map((item) => (
+                        <NativeSelectOption key={item.id} value={item.id!}>
+                          {/* Lo que puede llevar este destino: lo que queda con los demás destinos de esta orden, más
+                              lo que ya lleva él. El mismo criterio que decide qué facturas se ofrecen. */}
+                          {paymentInvoiceOptionLabel(
+                            item,
+                            row.budgetId ? capacity(item.id!, row) : null,
+                          )}
+                        </NativeSelectOption>
+                      ))}
+                    {row.invoiceId &&
+                    !context.facturas.some(
+                      (item) => item.id === row.invoiceId,
+                    ) ? (
+                      <NativeSelectOption value={row.invoiceId}>
+                        Factura anulada o no disponible
+                      </NativeSelectOption>
+                    ) : null}
+                  </NativeSelect>
+                </Field>
+                {(!row.invoiceId ||
+                  context.documentos.some(
+                    (item) =>
+                      item.id === row.invoiceId &&
+                      item.tipo === 'factura' &&
+                      item.deleted_at,
+                  )) &&
+                row.budgetId &&
+                row.id &&
+                persistedAllocations.some(
+                  (item) =>
+                    item.id === row.id &&
+                    item.instrumentId === row.instrumentId &&
+                    item.budgetId === row.budgetId &&
+                    item.invoiceId === row.invoiceId,
+                ) &&
+                persistedIds.has(row.instrumentId) &&
+                instruments.some(
+                  (item) =>
+                    item.id === row.instrumentId &&
+                    ['confirmed', 'cleared', 'legacy_recognized'].includes(
+                      item.status,
+                    ),
+                ) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-fit @xl:col-span-6"
+                    onClick={() =>
+                      document.getElementById(`${prefix}-invoice`)?.focus()
+                    }
+                  >
+                    Aplicar a una factura
+                  </Button>
+                ) : null}
+              </div>
             </div>
           )
         })}
         <Button
           type="button"
           variant="outline"
+          className="w-fit"
           disabled={!active.length}
           onClick={() =>
             finance.updateAllocations([
@@ -293,6 +339,57 @@ export function PaymentAllocationsSection({
         >
           Agregar destino
         </Button>
+        {balances.length ? (
+          // Una línea por factura (y trabajo), aunque varios destinos la usen: el disponible no cambia de fila en fila.
+          // No se llama «saldo»: cuenta lo por acreditar, y el saldo de la ficha y de Inicio lo descuenta recién al
+          // acreditarse.
+          <section
+            aria-labelledby={balancesId}
+            className="space-y-1.5 rounded-lg border p-3 text-sm"
+          >
+            <h3 id={balancesId} className="font-medium">
+              Disponible en las facturas
+            </h3>
+            {balances.some((balance) => balance.pending > BigInt(0)) ? (
+              <p className="text-muted-foreground">
+                Lo que está por acreditar ya ocupa lugar en la factura, pero su
+                saldo baja recién cuando se acredita.
+              </p>
+            ) : null}
+            <ul className="divide-y">
+              {balances.map((balance) => (
+                <li
+                  key={`${balance.invoiceId}:${balance.budgetId}`}
+                  className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-1.5 tabular-nums"
+                >
+                  <span className="font-medium">
+                    {invoiceName(balance.invoiceId)}
+                    {selectedBudgetIds.length > 1
+                      ? ` · ${budgetName(balance.budgetId)}`
+                      : ''}
+                  </span>
+                  <span className="text-muted-foreground">
+                    disponible sin esta orden {money(balance.available)} · esta
+                    orden {money(balance.applied)}
+                    {balance.pending > BigInt(0)
+                      ? ` (por acreditar ${money(balance.pending)})`
+                      : ''}{' '}
+                    ·{' '}
+                    {balance.remaining < BigInt(0) ? (
+                      <span className="font-medium text-destructive">
+                        se pasa por {money(-balance.remaining)}
+                      </span>
+                    ) : (
+                      <span className="font-medium text-foreground">
+                        queda {money(balance.remaining)}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         <p className="text-sm text-muted-foreground">
           Si no elegís una factura, lo acreditado o retenido queda como pago sin
           factura del trabajo. Lo que está por acreditar queda reservado para
@@ -336,6 +433,6 @@ export function PaymentAllocationsSection({
           ) : null}
         </div>
       </div>
-    </Card>
+    </SectionForm>
   )
 }

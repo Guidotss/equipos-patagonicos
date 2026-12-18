@@ -2,6 +2,7 @@ import { validateEnvTests } from '../../scripts/test-env.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { expect, test, type Page } from '@playwright/test'
 import { removeOwnedFinancialData, withBase } from './database'
+import { E2E_EMAIL, E2E_PASSWORD } from './credentials'
 import { iniciarSession, sufijoUnico } from './helpers'
 
 const marca = `documentos-e2e-${sufijoUnico()}`
@@ -295,7 +296,12 @@ test('presupuesto directo → OC → remito → factura → pago; saldo y anulac
         'La factura tiene que incluir todos los presupuestos seleccionados',
     }),
   ).toBeVisible()
+  // El presupuesto tildado sigue sin guardar: Cancelar pregunta antes de descartarlo.
   await page.getByRole('link', { name: 'Cancelar', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '¿Salir sin guardar?' })
+    .getByRole('button', { name: 'Salir sin guardar', exact: true })
+    .click()
   await expect(page).toHaveURL(new RegExp(`/presupuestos/${budgetId}$`))
 
   await invoice
@@ -830,4 +836,445 @@ test('la nota de crédito se guarda como respaldo, sin remitos ni distribución 
   )
   expect(coveredBy).toBeNull()
   expect(await allocations()).toEqual(savedAllocations)
+})
+
+/** Siembra por la API, como el personal (con archivo, como exige la base), para no recorrer la carga entera. */
+async function signedInClient() {
+  validateEnvTests()
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { persistSession: false } },
+  )
+  const { error } = await supabase.auth.signInWithPassword({
+    email: E2E_EMAIL,
+    password: E2E_PASSWORD,
+  })
+  if (error) throw error
+  return supabase
+}
+
+test('un documento guardado no cambia de tipo con un clic: «Cambiar tipo» confirma lo que se quita o explica por qué no se puede', async ({
+  page,
+}) => {
+  const budget = await withBase(
+    async (db) =>
+      (
+        await db.query<{ id: string }>(
+          `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
+        values ($1, 'directa', 'jornada', 'Trabajo con cambio de tipo', $2, 'aprobada', current_date, 'en_curso') returning id`,
+          [clientId, marca],
+        )
+      ).rows[0].id,
+  )
+  const supabase = await signedInClient()
+  async function register(datos: Record<string, unknown>) {
+    const path = `documentos/${clientId}/${crypto.randomUUID()}.pdf`
+    const upload = await supabase.storage
+      .from('documentos')
+      .upload(path, Buffer.from('%PDF-1.4\n%%EOF'), {
+        contentType: 'application/pdf',
+      })
+    if (upload.error) throw upload.error
+    const { data, error } = await supabase.rpc('registrar_documento', {
+      p_datos: { cliente_id: clientId, ...datos },
+      p_presupuestos: [budget],
+      p_archivos: [{ path, nombre_original: `${String(datos.numero)}.pdf` }],
+    })
+    if (error) throw error
+    return data as string
+  }
+  const invoiceFinance = {
+    invoiceAllocations: [
+      {
+        budgetId: budget,
+        equipmentId: null,
+        equipmentStatus: 'unknown',
+        amount: '1000',
+        historicalSettledAmount: '0',
+      },
+    ],
+  }
+  const invoice = await register({
+    tipo: 'factura',
+    numero: '0001-00000801',
+    monto: '1000',
+    tipo_comprobante: 'FA',
+    finance: invoiceFinance,
+  })
+  const paidInvoice = await register({
+    tipo: 'factura',
+    numero: '0001-00000802',
+    monto: '1000',
+    tipo_comprobante: 'FA',
+    finance: invoiceFinance,
+  })
+  const cash = crypto.randomUUID()
+  const paymentOrder = await register({
+    tipo: 'orden_pago',
+    numero: '0001-00000901',
+    monto: '400',
+    finance: {
+      paymentInstruments: [
+        {
+          id: cash,
+          kind: 'cash',
+          status: 'confirmed',
+          amount: '400',
+          receivedOn: null,
+          dueOn: null,
+          settledOn: '2024-06-20',
+          reference: '',
+          bank: '',
+        },
+      ],
+      paymentAllocations: [
+        {
+          instrumentId: cash,
+          budgetId: budget,
+          invoiceId: paidInvoice,
+          amount: '400',
+        },
+      ],
+    },
+  })
+
+  await iniciarSession(page)
+  await page.goto(`/documentos/${invoice}`)
+  const heading = page.getByRole('heading', { level: 1 })
+  const crumbs = page.getByRole('navigation', { name: 'Ruta de navegación' })
+  const savedType = page.getByTestId('tipo-documento-guardado')
+  const typeChips = page.getByRole('radio', {
+    name: /^(Orden de compra|Remito|Factura|Orden de pago)$/,
+  })
+  const distribution = page.getByRole('heading', {
+    name: 'Distribución de factura',
+    exact: true,
+  })
+  await expect(heading).toHaveText('Factura · FA 0001-00000801')
+  // Guardado, el tipo es un dato: no hay fichas que lo cambien con un clic.
+  await expect(savedType).toHaveText('Factura')
+  await expect(typeChips).toHaveCount(0)
+  await expect(distribution).toBeVisible()
+
+  const changeType = page.getByRole('button', {
+    name: 'Cambiar tipo',
+    exact: true,
+  })
+  const confirmation = page.getByRole('group', {
+    name: '¿Cambiar el tipo de esta factura?',
+    exact: true,
+  })
+  const confirm = confirmation.getByRole('button', {
+    name: 'Pasar a remito',
+    exact: true,
+  })
+  await changeType.click()
+  await expect(confirmation).toContainText(
+    'Al pasarla a otro tipo se quitan la distribución entre trabajos, el comprobante, el vencimiento y la OC de referencia.',
+  )
+  await expect(
+    confirmation.getByRole('radio', { name: 'Factura', exact: true }),
+  ).toHaveCount(0)
+  // En el celular, las fichas del tipo nuevo se tocan en 44 px, como «Cancelar» y «Pasar a …» del mismo bloque.
+  const desktopSize = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  // Las fichas tienen transition-all: la altura llega a 44 px después de la transición, por eso se espera.
+  for (const name of ['Orden de compra', 'Remito', 'Orden de pago']) {
+    const chip = confirmation.getByRole('radio', { name, exact: true })
+    await expect
+      .poll(async () => (await chip.boundingBox())?.height ?? 0, {
+        message: name,
+      })
+      .toBeGreaterThanOrEqual(44)
+  }
+  await page.setViewportSize(desktopSize)
+  await confirmation.getByRole('radio', { name: 'Remito', exact: true }).click()
+  await expect(confirmation).toContainText(
+    'Al pasarla a remito se quitan la distribución entre trabajos',
+  )
+  // La base pide motivo para quitar la distribución de una factura: sin él no se confirma.
+  await expect(confirm).toBeDisabled()
+  // Pero el motivo vacío de una confirmación abierta no frena «Guardar cambios» con el aviso del navegador.
+  await expect
+    .poll(() =>
+      page
+        .locator('form#nuevo-documento')
+        .evaluate((form: HTMLFormElement) => form.checkValidity()),
+    )
+    .toBe(true)
+  await confirmation
+    .getByLabel('Motivo del cambio', { exact: true })
+    .fill('Era un remito')
+  await expect(confirm).toBeEnabled()
+  // Hasta confirmar, el formulario sigue siendo de factura.
+  await expect(distribution).toBeVisible()
+  await expect(heading).toHaveText('Factura · FA 0001-00000801')
+  await confirmation
+    .getByRole('button', { name: 'Cancelar', exact: true })
+    .click()
+  await expect(confirmation).toHaveCount(0)
+  await expect(changeType).toBeFocused()
+  await expect(savedType).toHaveText('Factura')
+  await expect(distribution).toBeVisible()
+
+  async function changeToDeliveryNote() {
+    await changeType.click()
+    await confirmation
+      .getByRole('radio', { name: 'Remito', exact: true })
+      .click()
+    await confirmation
+      .getByLabel('Motivo del cambio', { exact: true })
+      .fill('Era un remito')
+    await confirm.click()
+    await expect(confirmation).toHaveCount(0)
+  }
+  await changeToDeliveryNote()
+  // Confirmado, el formulario y el encabezado pasan a remito; se aplica al guardar.
+  await expect(savedType).toHaveText('Remito')
+  await expect(
+    page.getByText('Guardado como factura. El cambio se aplica al guardar.', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(heading).toHaveText('Remito · 0001-00000801')
+  await expect(crumbs).toContainText('0001-00000801')
+  await expect(crumbs).not.toContainText('FA 0001-00000801')
+  await expect(distribution).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Remitos que cubre', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByLabel('Monto (opcional)', { exact: true }),
+  ).toBeVisible()
+  // Salir avisa que se pierden los cambios de lo guardado (una factura), incluido el cambio de tipo.
+  const leave = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+  await page
+    .getByRole('navigation', { name: 'Principal' })
+    .getByRole('link', { name: 'Inicio', exact: true })
+    .click()
+  await expect(leave).toContainText(
+    'Si salís ahora, perdés los cambios de la factura (incluido el cambio a remito).',
+  )
+  await leave
+    .getByRole('button', { name: 'Seguir editando', exact: true })
+    .click()
+  await expect(leave).toBeHidden()
+  // «Volver a factura» lo deshace mientras no se guarde.
+  await page
+    .getByRole('button', { name: 'Volver a factura', exact: true })
+    .click()
+  await expect(changeType).toBeFocused()
+  await expect(heading).toHaveText('Factura · FA 0001-00000801')
+  await expect(savedType).toHaveText('Factura')
+  await expect(distribution).toBeVisible()
+
+  await changeToDeliveryNote()
+  await page
+    .getByRole('button', { name: 'Guardar cambios', exact: true })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/presupuestos/${budget}$`))
+  const saved = await withBase(
+    async (db) =>
+      (
+        await db.query(
+          `select d.tipo, d.tipo_comprobante,
+            (select count(*) from public.invoice_allocations a where a.invoice_id = d.id)::int as allocations,
+            (select e.reason from public.financial_events e where e.document_id = d.id
+              order by e.after_version desc limit 1) as reason
+          from public.documentos d where d.id = $1`,
+          [invoice],
+        )
+      ).rows[0],
+  )
+  expect(saved).toEqual({
+    tipo: 'remito',
+    tipo_comprobante: null,
+    allocations: 0,
+    reason: 'Era un remito',
+  })
+
+  // Con pagos vinculados no se ofrece el cambio: lo explica de entrada, con qué corregir, sin esperar al guardar.
+  await page.goto(`/documentos/${paidInvoice}`)
+  await expect(heading).toHaveText('Factura · FA 0001-00000802')
+  await changeType.click()
+  const blocked = page.getByRole('group', {
+    name: 'No se puede cambiar el tipo de esta factura',
+    exact: true,
+  })
+  await expect(blocked).toContainText(
+    'Tiene pagos vinculados (OP 0001-00000901). Para cambiar el tipo, primero quitá esta factura de «Destino del cobro» en esa orden de pago y guardala.',
+  )
+  // La orden de pago donde hay que corregir es un enlace, y su número no se corta en el guion.
+  const paymentLink = blocked.getByRole('link', {
+    name: 'OP 0001-00000901',
+    exact: true,
+  })
+  await expect(paymentLink).toHaveAttribute(
+    'href',
+    `/documentos/${paymentOrder}`,
+  )
+  await expect(paymentLink).toHaveCSS('white-space', 'nowrap')
+  await expect(typeChips).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Pasar a/ })).toHaveCount(0)
+  await blocked.getByRole('button', { name: 'Entendido', exact: true }).click()
+  await expect(blocked).toHaveCount(0)
+  await expect(changeType).toBeFocused()
+  await expect(savedType).toHaveText('Factura')
+  await expect(distribution).toBeVisible()
+})
+
+test('«Cancelar» con una orden de pago a medio cargar pregunta antes de descartarla', async ({
+  page,
+}) => {
+  const budget = await withBase(
+    async (db) =>
+      (
+        await db.query<{ id: string }>(
+          `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
+          values ($1, 'directa', 'jornada', 'Trabajo con una OP a medio cargar', $2, 'aprobada', current_date, 'en_curso') returning id`,
+          [clientId, marca],
+        )
+      ).rows[0].id,
+  )
+  await iniciarSession(page)
+  await page.goto(`/documentos/nuevo?tipo=orden_pago&presupuesto=${budget}`)
+  await expect(
+    page.getByRole('heading', {
+      name: /^Nueva orden de pago · Presupuesto N° \d+$/,
+    }),
+  ).toBeVisible()
+  const amount = page.getByLabel('Monto de la orden de pago', { exact: true })
+  await amount.fill('1.950.000,00')
+  await page
+    .getByLabel('Número (opcional)', { exact: true })
+    .fill('OP-A-MEDIAS')
+
+  const cancel = page.getByRole('link', { name: 'Cancelar', exact: true })
+  const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+  await cancel.click()
+  await expect(dialog).toContainText(
+    'Si salís ahora, perdés la orden de pago a medio cargar.',
+  )
+  await expect(
+    dialog.getByRole('button', { name: 'Seguir editando', exact: true }),
+  ).toBeFocused()
+  // En el celular, «Seguir editando» queda arriba y el botón rojo que descarta, abajo.
+  const desktop = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  const [stayBox, leaveBox] = await Promise.all(
+    ['Seguir editando', 'Salir sin guardar'].map((name) =>
+      dialog.getByRole('button', { name, exact: true }).boundingBox(),
+    ),
+  )
+  expect(stayBox!.y).toBeLessThan(leaveBox!.y)
+  await page.setViewportSize(desktop)
+  await dialog
+    .getByRole('button', { name: 'Seguir editando', exact: true })
+    .click()
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(/\/documentos\/nuevo\?/)
+  await expect(amount).toHaveValue('1.950.000,00')
+
+  await cancel.click()
+  await dialog
+    .getByRole('button', { name: 'Salir sin guardar', exact: true })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/presupuestos/${budget}$`))
+  const saved = await withBase((db) =>
+    db.query("select 1 from public.documentos where numero = 'OP-A-MEDIAS'"),
+  )
+  expect(saved.rowCount).toBe(0)
+})
+
+test('elegir la factura de un remito guardado cuenta como cambio sin guardar', async ({
+  page,
+}) => {
+  const { budget, deliveryNote } = await withBase(async (db) => {
+    const budget = (
+      await db.query<{ id: string }>(
+        `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
+        values ($1, 'directa', 'jornada', 'Trabajo con un remito sin facturar', $2, 'aprobada', current_date, 'en_curso') returning id`,
+        [clientId, marca],
+      )
+    ).rows[0].id
+    const deliveryNote = (
+      await db.query<{ id: string }>(
+        `insert into public.documentos (cliente_id, tipo, numero, notas) values ($1, 'remito', 'R-SIN-FACTURA', $2) returning id`,
+        [clientId, marca],
+      )
+    ).rows[0].id
+    await db.query(
+      'insert into public.documento_presupuestos (documento_id, cotizacion_id) values ($1, $2)',
+      [deliveryNote, budget],
+    )
+    return { budget, deliveryNote }
+  })
+  const supabase = await signedInClient()
+  const path = `documentos/${clientId}/${crypto.randomUUID()}.pdf`
+  const upload = await supabase.storage
+    .from('documentos')
+    .upload(path, Buffer.from('%PDF-1.4\n%%EOF'), {
+      contentType: 'application/pdf',
+    })
+  if (upload.error) throw upload.error
+  const { data: invoice, error } = await supabase.rpc('registrar_documento', {
+    p_datos: {
+      cliente_id: clientId,
+      tipo: 'factura',
+      numero: '0001-00000811',
+      monto: '1000',
+      tipo_comprobante: 'FA',
+      finance: {
+        invoiceAllocations: [
+          {
+            budgetId: budget,
+            equipmentId: null,
+            equipmentStatus: 'unknown',
+            amount: '1000',
+            historicalSettledAmount: '0',
+          },
+        ],
+      },
+    },
+    p_presupuestos: [budget],
+    p_archivos: [{ path, nombre_original: '0001-00000811.pdf' }],
+  })
+  if (error) throw error
+
+  await iniciarSession(page)
+  await page.goto(`/documentos/${deliveryNote}`)
+  const existingInvoice = page.getByLabel('Factura existente (opcional)', {
+    exact: true,
+  })
+  await expect(existingInvoice).toHaveValue('')
+  await existingInvoice.selectOption(invoice as string)
+  // «Guardar cambios» la grabaría: salir pregunta antes de perderla.
+  const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+  const home = page
+    .getByRole('navigation', { name: 'Principal' })
+    .getByRole('link', { name: 'Inicio', exact: true })
+  await home.click()
+  await expect(dialog).toContainText(
+    'Si salís ahora, perdés los cambios del remito.',
+  )
+  await dialog
+    .getByRole('button', { name: 'Seguir editando', exact: true })
+    .click()
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`/documentos/${deliveryNote}$`))
+  await expect(existingInvoice).toHaveValue(invoice as string)
+
+  // Sin factura otra vez, no queda nada que perder: sale sin preguntar.
+  await existingInvoice.selectOption('')
+  await home.click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(dialog).toHaveCount(0)
+  const saved = await withBase((db) =>
+    db.query<{ factura_id: string | null }>(
+      'select factura_id from public.documentos where id = $1',
+      [deliveryNote],
+    ),
+  )
+  expect(saved.rows[0].factura_id).toBeNull()
 })

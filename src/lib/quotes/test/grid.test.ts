@@ -12,7 +12,10 @@ import {
   totalLine,
   neighborOnRemove,
   neighborAfterRemoval,
+  orderWithRemoved,
+  removedItemMessage,
   sectionItemKeys,
+  sectionMates,
 } from '.././grid'
 
 const item = (key: string, section = '', quantity = '1', price = '') => ({
@@ -229,6 +232,56 @@ describe('vecinoAlQuitar', () => {
     expect(neighborOnRemove(items, 'a')).toBe('b')
     expect(neighborOnRemove([item('a')], 'a')).toBeNull()
     expect(neighborOnRemove(items, 'z')).toBeNull()
+  })
+})
+
+describe('«Deshacer» al eliminar un ítem', () => {
+  it('recuerda las filas borradas detrás de la que tenían arriba', () => {
+    expect(orderWithRemoved([], ['a', 'b', 'c'])).toEqual(['a', 'b', 'c'])
+    // Se borró b y ahora c: b sigue detrás de a, aunque ya no esté.
+    expect(orderWithRemoved(['a', 'b', 'c', 'd'], ['a', 'c', 'd'])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ])
+    // Varias seguidas, la primera de todas y filas movidas después del borrado.
+    expect(orderWithRemoved(['x', 'a', 'b', 'c'], ['a'])).toEqual([
+      'x',
+      'a',
+      'b',
+      'c',
+    ])
+    expect(orderWithRemoved(['a', 'b', 'c'], ['c', 'a'])).toEqual([
+      'c',
+      'a',
+      'b',
+    ])
+  })
+
+  it('las vecinas de su racha, aunque otra sección se llame igual', () => {
+    const items = [
+      item('a', 'Grúa'),
+      item('b', 'Grúa'),
+      item('c', 'Traslado'),
+      item('d', 'Grúa'),
+    ]
+    expect(sectionMates(items, 'a')).toEqual(['b'])
+    expect(sectionMates(items, 'd')).toEqual([])
+    expect(sectionMates(items, 'z')).toEqual([])
+  })
+
+  it('el aviso nombra la descripción, no el número', () => {
+    expect(removedItemMessage('  Hora adicional\n lunes a viernes ')).toBe(
+      'Se eliminó «Hora adicional lunes a viernes»',
+    )
+    expect(removedItemMessage('')).toBe('Se eliminó un ítem sin descripción')
+    const long = removedItemMessage(
+      'Alquiler jornada de Grúa Telescópica de 70 TN (lunes a sábado) con operador',
+    )
+    expect(long).toBe(
+      'Se eliminó «Alquiler jornada de Grúa Telescópica de 70 TN…»',
+    )
   })
 })
 

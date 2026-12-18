@@ -225,6 +225,12 @@ export function dismissedByText(
 }
 
 /**
+ * Id de la tarjeta «Seguimiento interno» de la cotización (follow-up.tsx). Al entrar con este hash, la tarjeta baja
+ * hasta el campo «Próxima actualización de tarifa» y lo enfoca.
+ */
+export const FOLLOW_UP_ANCHOR = 'seguimiento-interno'
+
+/**
  * Acción de cada pendiente. Las que cargan un documento abren el formulario dentro de la ficha del presupuesto y bajan
  * hasta él (`#nuevo-documento`), igual que los enlaces de la ficha.
  */
@@ -260,7 +266,23 @@ export function pendingAction(
         texto: row.presupuesto_id ? 'Registrar pago' : 'Ver factura',
       }
     case 'actualizacion':
-      return { href: `/cotizaciones/${row.id}`, texto: 'Actualizar' }
+      // La fecha se cambia en la tarjeta de seguimiento, al pie de la cotización: el enlace baja hasta ella.
+      return {
+        href: `/cotizaciones/${row.id}#${FOLLOW_UP_ANCHOR}`,
+        texto: 'Actualizar',
+      }
+  }
+}
+
+/**
+ * Estado de una fila de «Actualización de tarifa»: «Vence el 15/01/2027» o «Venció el 01/12/2026». `dias` es el que
+ * devuelve la cola (hoy menos la fecha de la próxima actualización): positivo si ya pasó.
+ */
+export function nextUpdateStatus(fecha: string, dias: number | null) {
+  const overdue = (dias ?? 0) > 0
+  return {
+    texto: `${overdue ? 'Venció' : 'Vence'} el ${formatShortDate(fecha)}`,
+    overdue,
   }
 }
 

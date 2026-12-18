@@ -27,6 +27,12 @@ import {
   type TemplateEditor,
 } from '.././editor'
 import { EXAMPLE_DAILY } from '.././examples'
+import {
+  MESSAGE_NEXT_UPDATE_BEFORE_DATE,
+  monthFromText,
+  nextUpdateOfCopy,
+} from '.././editor/next-update'
+import { orderWithRemoved, rowsGrid, sectionMates } from '.././grid'
 
 const ID = '5a8d1c2e-1f4b-4c3a-9e7d-2b6f8a9c0d11'
 const CLIENTE = {
@@ -823,6 +829,262 @@ describe('reducirEditor', () => {
     expect(despues.items).toEqual(antes.items.slice(1))
   })
 
+  it('restoreItem: «Deshacer» vuelve a poner el ítem borrado en su posición, con sus datos', () => {
+    const antes = withItems([
+      item({ seccion: 'A', descripcion: 'Primera', precio: '100' }),
+      item({
+        seccion: 'A',
+        descripcion: 'Segunda',
+        cantidad: '2',
+        precio: '1.950.000',
+        unidad: 'VIAJE',
+      }),
+      item({ seccion: 'B', descripcion: 'Tercera' }),
+    ])
+    const removed = antes.items[1]
+    const sin = reduceEditor(antes, {
+      tipo: 'quitarItem',
+      clave: removed.clave,
+    })
+    const restored = reduceEditor(sin, {
+      tipo: 'restoreItem',
+      item: removed,
+      index: 1,
+    })
+    expect(restored.items).toEqual(antes.items)
+    expect(hasChanges(antes, restored)).toBe(false)
+    // Si mientras tanto se borraron otras filas, va al final; si la fila ya está, no cambia nada.
+    const empty = reduceEditor(antes, {
+      tipo: 'removeSectionItems',
+      itemKeys: keys(antes.items),
+    })
+    expect(
+      reduceEditor(empty, { tipo: 'restoreItem', item: removed, index: 1 })
+        .items,
+    ).toEqual([removed])
+    expect(
+      reduceEditor(restored, { tipo: 'restoreItem', item: removed, index: 0 }),
+    ).toBe(restored)
+    // Ya aprobada (o rechazada, o importada) la cotización es de solo lectura: un «Deshacer» tardío no hace nada.
+    for (const locked of [
+      { estado: 'aprobada' as const },
+      { estado: 'rechazada' as const },
+      { origen: 'importada' as const, estado: 'enviada' as const },
+    ]) {
+      const readOnly = { ...sin, ...locked }
+      expect(
+        reduceEditor(readOnly, {
+          tipo: 'restoreItem',
+          item: removed,
+          index: 1,
+        }),
+      ).toBe(readOnly)
+    }
+  })
+
+  describe('«Deshacer» de varios borrados (como lo usa CardItems)', () => {
+    // Lo mismo que CardItems: en cada borrado actualiza el orden recordado y guarda las vecinas de su racha.
+    function grid(rows: ItemEditor[]) {
+      let state = withItems(rows)
+      let order: string[] = []
+      const removed = new Map<
+        string,
+        { item: ItemEditor; index: number; mates: string[] }
+      >()
+      return {
+        remove(description: string) {
+          const index = state.items.findIndex(
+            (row) => row.descripcion === description,
+          )
+          const target = state.items[index]
+          order = orderWithRemoved(order, keys(state.items))
+          removed.set(description, {
+            item: target,
+            index,
+            mates: sectionMates(state.items, target.clave),
+          })
+          state = reduceEditor(state, {
+            tipo: 'quitarItem',
+            clave: target.clave,
+          })
+        },
+        undo(description: string) {
+          const { item, index, mates } = removed.get(description)!
+          state = reduceEditor(state, {
+            tipo: 'restoreItem',
+            item,
+            index,
+            order,
+            sectionMates: mates,
+          })
+        },
+        apply(action: Parameters<typeof reduceEditor>[1]) {
+          state = reduceEditor(state, action)
+        },
+        get state() {
+          return state
+        },
+        rows: () =>
+          state.items.map((row) => `${row.seccion}:${row.descripcion}`),
+        sections: () =>
+          rowsGrid(state.items).flatMap((row) =>
+            row.type === 'seccion' ? [row.section] : [],
+          ),
+      }
+    }
+    const crane = () => [
+      item({ seccion: 'Grúa', descripcion: 'G1' }),
+      item({ seccion: 'Grúa', descripcion: 'G2' }),
+      item({ seccion: 'Traslado', descripcion: 'T1' }),
+      item({ seccion: 'Traslado', descripcion: 'T2' }),
+    ]
+
+    it('deshacer el más viejo primero no parte la sección de al lado', () => {
+      const editor = grid(crane())
+      editor.remove('G2')
+      editor.remove('G1')
+      editor.undo('G2')
+      expect(editor.rows()).toEqual(['Grúa:G2', 'Traslado:T1', 'Traslado:T2'])
+      expect(editor.sections()).toEqual(['Grúa', 'Traslado'])
+      editor.undo('G1')
+      expect(editor.rows()).toEqual([
+        'Grúa:G1',
+        'Grúa:G2',
+        'Traslado:T1',
+        'Traslado:T2',
+      ])
+    })
+
+    it('después de mover una vecina a otra sección, vuelve con ella sin partir esa sección', () => {
+      const editor = grid(crane())
+      editor.remove('G2')
+      // G1 cae entre T1 y T2: moveItem lo pasa a Traslado.
+      editor.apply({ tipo: 'moverItem', desde: 0, hasta: 1 })
+      expect(editor.rows()).toEqual([
+        'Traslado:T1',
+        'Traslado:G1',
+        'Traslado:T2',
+      ])
+      editor.undo('G2')
+      expect(editor.sections()).toEqual(['Traslado'])
+      expect(editor.rows()).toEqual([
+        'Traslado:T1',
+        'Traslado:G1',
+        'Traslado:G2',
+        'Traslado:T2',
+      ])
+    })
+
+    it('si la sección se renombró mientras tanto, vuelve con el nombre nuevo', () => {
+      const editor = grid(crane())
+      editor.remove('G2')
+      editor.apply({
+        tipo: 'renombrarSeccion',
+        clave: editor.state.items[0].clave,
+        seccion: 'Grúa 70 TN',
+      })
+      editor.undo('G2')
+      expect(editor.rows()).toEqual([
+        'Grúa 70 TN:G1',
+        'Grúa 70 TN:G2',
+        'Traslado:T1',
+        'Traslado:T2',
+      ])
+      expect(editor.sections()).toEqual(['Grúa 70 TN', 'Traslado'])
+    })
+
+    it('en el borde entre dos secciones, sin vecinas de la suya, conserva su sección', () => {
+      const editor = grid(crane())
+      editor.remove('G1')
+      editor.remove('G2')
+      editor.undo('G1')
+      expect(editor.rows()).toEqual(['Grúa:G1', 'Traslado:T1', 'Traslado:T2'])
+    })
+
+    it('el único ítem de una sección entre dos tramos de otra vuelve con su sección', () => {
+      // Al borrarlo, los dos tramos se juntan; deshacer enseguida lo devuelve como estaba, aunque los vuelva a partir.
+      for (const [above, below] of [
+        ['', ''],
+        ['Grúa', 'Grúa'],
+      ]) {
+        const rows = [
+          item({ seccion: above, descripcion: 'A' }),
+          item({ seccion: 'Adicionales', descripcion: 'B' }),
+          item({ seccion: below, descripcion: 'C' }),
+        ]
+        const editor = grid(rows)
+        const before = editor.state
+        editor.remove('B')
+        editor.undo('B')
+        expect(editor.rows()).toEqual([
+          `${above}:A`,
+          'Adicionales:B',
+          `${below}:C`,
+        ])
+        expect(hasChanges(before, editor.state)).toBe(false)
+      }
+    })
+
+    it('si otra fila quedó en el medio de sus vecinas, se suma a esa sección para no partirla', () => {
+      const editor = grid([
+        item({ seccion: '', descripcion: 'A' }),
+        item({ seccion: 'Adicionales', descripcion: 'B' }),
+        item({ seccion: '', descripcion: 'C' }),
+        item({ seccion: '', descripcion: 'D' }),
+      ])
+      editor.remove('B')
+      // D pasa entre A y C: B ya no vuelve entre las dos filas que tenía alrededor.
+      editor.apply({ tipo: 'moverItem', desde: 2, hasta: 1 })
+      editor.undo('B')
+      expect(editor.rows()).toEqual([':A', ':B', ':D', ':C'])
+    })
+
+    it('deshacer fuera de orden devuelve cada fila a su lugar, sea cual sea el orden', () => {
+      const monthly = () =>
+        ['A', 'B', 'C', 'D', 'E', 'F'].map((descripcion) =>
+          item({ descripcion }),
+        )
+      const original = ['A', 'B', 'C', 'D', 'E', 'F'].map((row) => `:${row}`)
+      // El caso del informe: se borra C y después E (que era la quinta), y se deshace primero el más viejo.
+      for (const [removals, undos] of [
+        [
+          ['C', 'E'],
+          ['C', 'E'],
+        ],
+        [
+          ['C', 'E'],
+          ['E', 'C'],
+        ],
+        // Borradas seguidas hacia abajo y hacia arriba, deshechas en los dos órdenes.
+        [
+          ['B', 'C'],
+          ['B', 'C'],
+        ],
+        [
+          ['B', 'C'],
+          ['C', 'B'],
+        ],
+        [
+          ['C', 'B'],
+          ['C', 'B'],
+        ],
+        [
+          ['C', 'B'],
+          ['B', 'C'],
+        ],
+        [
+          ['A', 'B', 'F'],
+          ['A', 'F', 'B'],
+        ],
+      ]) {
+        const editor = grid(monthly())
+        for (const description of removals) editor.remove(description)
+        for (const description of undos) editor.undo(description)
+        expect(editor.rows(), `${removals} / ${undos}`).toEqual(original)
+      }
+    })
+  })
+
   it('elimina las claves solicitadas aunque el nombre se haya unido a la sección vecina', () => {
     const before = withItems([
       item({ seccion: 'A' }),
@@ -1209,6 +1471,46 @@ describe('payloadGuardar', () => {
     })
   })
 
+  it('si el texto usa la próxima actualización, un mes anterior al de la fecha no se guarda (decisión 7)', () => {
+    const monthly: StatusEditor = {
+      ...complete(),
+      formato: 'mensual',
+      bloques: [
+        {
+          clave: newKey(),
+          titulo: 'RENEGOCIACIÓN DE TARIFAS',
+          contenido: 'Próxima actualización: {{proxima_actualizacion}}.',
+          hidden: false,
+        },
+      ],
+    }
+    expect(errors({ ...monthly, proximaActualizacion: '2026-09' })).toEqual({
+      proximaActualizacion: MESSAGE_NEXT_UPDATE_BEFORE_DATE,
+    })
+    // Se informa junto con los demás errores, no recién cuando se corrigen.
+    expect(
+      errors({ ...monthly, cliente: null, proximaActualizacion: '2026-09' }),
+    ).toEqual({
+      cliente: 'Elegí el cliente',
+      proximaActualizacion: MESSAGE_NEXT_UPDATE_BEFORE_DATE,
+    })
+    // Un mes mal escrito conserva su propio mensaje.
+    expect(errors({ ...monthly, proximaActualizacion: '2026-13' })).toEqual({
+      proximaActualizacion: 'Elegí un mes válido',
+    })
+    // El mismo mes de la fecha sirve; vacío se guarda (falta para enviar, no para guardar un borrador).
+    expect(
+      payload({ ...monthly, proximaActualizacion: '2026-10' }).p_datos
+        .fecha_proxima_actualizacion,
+    ).toBe('2026-10-01')
+    expect(payload(monthly).p_datos.fecha_proxima_actualizacion).toBeNull()
+    // Por jornada (el texto no la usa) no cambia nada.
+    expect(
+      payload({ ...complete(), proximaActualizacion: '2026-09' }).p_datos
+        .fecha_proxima_actualizacion,
+    ).toBe('2026-09-01')
+  })
+
   it('los bloques ocultos viajan con oculto: true y sin las claves', () => {
     const estado = complete()
     const hidden = reduceEditor(estado, {
@@ -1543,7 +1845,7 @@ describe('pendientesEditor y puedeEnviar', () => {
     expect(pendingListEditor(hidden, CATALOGOS).variables).toEqual([])
   })
 
-  it('la próxima actualización sale del mes elegido o, si no hay, del valor de la empresa', () => {
+  it('si el texto usa la próxima actualización, falta mientras no haya un mes elegido (decisión 7, 17/12/2026)', () => {
     const monthly = guardada({
       ...complete(),
       formato: 'mensual',
@@ -1556,7 +1858,20 @@ describe('pendientesEditor y puedeEnviar', () => {
         },
       ],
     })
-    expect(pendingListEditor(monthly, CATALOGOS).variables).toEqual([])
+    // Ni el texto de la empresa ni el que trajo la fila alcanzan: sin el mes, el presupuesto no entra en la cola de
+    // «Actualización de tarifa» de Inicio.
+    expect(CATALOGOS.empresa.proxima_actualizacion).not.toBe('')
+    expect(pendingListEditor(monthly, CATALOGOS).variables).toEqual([
+      'proxima_actualizacion',
+    ])
+    const withRowText = {
+      ...monthly,
+      datos: { ...monthly.datos, proxima_actualizacion: 'marzo de 2027' },
+    }
+    expect(pendingListEditor(withRowText, CATALOGOS).variables).toEqual([
+      'proxima_actualizacion',
+    ])
+    expect(canSend(pendingListEditor(monthly, CATALOGOS))).toBe(false)
     const withoutCompany = {
       ...CATALOGOS,
       empresa: { ...CATALOGOS.empresa, proxima_actualizacion: '' },
@@ -1564,12 +1879,44 @@ describe('pendientesEditor y puedeEnviar', () => {
     expect(pendingListEditor(monthly, withoutCompany).variables).toEqual([
       'proxima_actualizacion',
     ])
+    // Un año a medio escribir o un mes anterior al de la fecha (25/10/2026) tampoco sirven.
+    for (const month of ['0002-11', '2026-09']) {
+      expect(
+        pendingListEditor(
+          { ...monthly, proximaActualizacion: month },
+          CATALOGOS,
+        ).variables,
+      ).toEqual(['proxima_actualizacion'])
+    }
+    // El mes de la fecha o uno posterior, sí (aunque la empresa no tenga texto).
+    for (const month of ['2026-10', '2026-11']) {
+      const chosen = { ...monthly, proximaActualizacion: month }
+      expect(pendingListEditor(chosen, withoutCompany).variables).toEqual([])
+      expect(canSend(pendingListEditor(chosen, CATALOGOS))).toBe(true)
+    }
+  })
+
+  it('el mes no hace falta si el texto no usa la próxima actualización (por jornada o en un bloque oculto)', () => {
+    const daily = guardada(complete())
+    expect(pendingListEditor(daily, CATALOGOS).variables).toEqual([])
     expect(
       pendingListEditor(
-        { ...monthly, proximaActualizacion: '2026-11' },
-        withoutCompany,
+        { ...daily, proximaActualizacion: '2026-01' },
+        CATALOGOS,
       ).variables,
     ).toEqual([])
+    const hidden = guardada({
+      ...complete(),
+      bloques: [
+        {
+          clave: newKey(),
+          titulo: '',
+          contenido: 'Próxima: {{proxima_actualizacion}}.',
+          hidden: true,
+        },
+      ],
+    })
+    expect(pendingListEditor(hidden, CATALOGOS).variables).toEqual([])
   })
 
   it('informa las variables mal escritas', () => {
@@ -1697,6 +2044,7 @@ describe('ítems bonificados', () => {
       ...state.items[0],
       isComplimentary: true,
       precio: '0',
+      priceBeforeComplimentary: '1.950.000',
     })
     expect(
       reduceEditor(marked, { tipo: 'duplicarItem', clave: key }).items[1],
@@ -1730,5 +2078,273 @@ describe('ítems bonificados', () => {
       }
       expect(hasChanges(state, marked)).toBe(true)
     }
+  })
+})
+
+describe('memoria del precio al bonificar', () => {
+  it('bonificar guarda el precio escrito y desmarcar lo devuelve, sin contar como cambio', () => {
+    const state = complete()
+    const key = state.items[0].clave
+    const marked = reduceEditor(state, {
+      tipo: 'item',
+      clave: key,
+      changes: { isComplimentary: true },
+    })
+    expect(marked.items[0]).toMatchObject({
+      isComplimentary: true,
+      precio: '0',
+      priceBeforeComplimentary: '1.950.000',
+    })
+    // Cambiar otra celda de la fila bonificada no pierde el precio guardado.
+    const edited = reduceEditor(marked, {
+      tipo: 'item',
+      clave: key,
+      changes: { cantidad: '2' },
+    })
+    expect(edited.items[0].priceBeforeComplimentary).toBe('1.950.000')
+    const unmarked = reduceEditor(edited, {
+      tipo: 'item',
+      clave: key,
+      changes: { isComplimentary: false },
+    })
+    expect(unmarked.items[0]).toEqual({ ...state.items[0], cantidad: '2' })
+    expect(
+      hasChanges(
+        state,
+        reduceEditor(marked, {
+          tipo: 'item',
+          clave: key,
+          changes: { isComplimentary: false },
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  it('el precio guardado no viaja al servidor', () => {
+    const state = complete()
+    const marked = reduceEditor(state, {
+      tipo: 'item',
+      clave: state.items[0].clave,
+      changes: { isComplimentary: true },
+    })
+    expect(payload(marked).p_items[0]).toMatchObject({
+      precio_unitario: 0,
+      is_complimentary: true,
+    })
+    expect(schemaStatusEditor.parse(marked).items[0]).not.toHaveProperty(
+      'priceBeforeComplimentary',
+    )
+  })
+})
+
+describe('próxima actualización precargada (decisión 7, 17/12/2026)', () => {
+  const nueva = (companyNextUpdate?: string, plantilla = TEMPLATE_MONTHLY) =>
+    statusNew({
+      plantilla,
+      firmanteId: FIRMANTE,
+      today: '2026-12-17',
+      companyNextUpdate,
+    })
+
+  it('lee el mes del texto de la empresa', () => {
+    expect(monthFromText('noviembre de 2026')).toBe('2026-11')
+    expect(monthFromText('  Septiembre del 2027. ')).toBe('2027-09')
+    expect(monthFromText('setiembre 2027')).toBe('2027-09')
+    expect(monthFromText('MARZO DE 2027')).toBe('2027-03')
+    for (const text of [
+      '',
+      'a definir',
+      'noviembre',
+      '11/2026',
+      'noviembre de 26',
+      'brumario de 2026',
+      'noviembre de 0999',
+    ]) {
+      expect(monthFromText(text)).toBeNull()
+    }
+  })
+
+  it('una nueva mensual arranca con el mes de la empresa si no es anterior al de la fecha', () => {
+    expect(nueva('marzo de 2027')).toMatchObject({
+      proximaActualizacion: '2027-03',
+      datos: { proxima_actualizacion: 'marzo de 2027' },
+    })
+    expect(nueva('diciembre de 2026').proximaActualizacion).toBe('2026-12')
+    // Vencido o ilegible: queda vacío y cuenta como faltante.
+    for (const text of ['noviembre de 2026', 'a definir', '']) {
+      const state = nueva(text)
+      expect(state).toMatchObject({
+        proximaActualizacion: '',
+        datos: { proxima_actualizacion: '' },
+      })
+      expect(pendingListEditor(state, CATALOGOS).variables).toContain(
+        'proxima_actualizacion',
+      )
+    }
+    // Sin el texto de la empresa (el editor de plantillas) no precarga.
+    expect(nueva().proximaActualizacion).toBe('')
+  })
+
+  it('una nueva por jornada (el texto no la usa) no precarga nada', () => {
+    expect(nueva('marzo de 2027', TEMPLATE_DAILY)).toMatchObject({
+      proximaActualizacion: '',
+      datos: { proxima_actualizacion: '' },
+    })
+  })
+
+  it('al cambiar de plantilla en una nueva, el mes precargado sigue a la plantilla', () => {
+    const company = 'marzo de 2027'
+    const monthly = nueva(company)
+    const daily = reduceEditor(monthly, {
+      tipo: 'plantilla',
+      plantilla: TEMPLATE_DAILY,
+      companyNextUpdate: company,
+    })
+    expect(daily).toMatchObject({
+      proximaActualizacion: '',
+      datos: { proxima_actualizacion: '' },
+    })
+    expect(
+      reduceEditor(daily, {
+        tipo: 'plantilla',
+        plantilla: TEMPLATE_MONTHLY,
+        companyNextUpdate: company,
+      }).proximaActualizacion,
+    ).toBe('2027-03')
+    // Un mes elegido a mano se conserva.
+    const chosen = reduceEditor(monthly, {
+      tipo: 'campo',
+      campo: 'proximaActualizacion',
+      value: '2027-05',
+    })
+    expect(
+      reduceEditor(chosen, {
+        tipo: 'plantilla',
+        plantilla: TEMPLATE_DAILY,
+        companyNextUpdate: company,
+      }).proximaActualizacion,
+    ).toBe('2027-05')
+    // Sin el texto de la empresa, cambiar de plantilla no toca el mes (como antes).
+    expect(
+      reduceEditor(monthly, { tipo: 'plantilla', plantilla: TEMPLATE_DAILY })
+        .proximaActualizacion,
+    ).toBe('2027-03')
+  })
+
+  it('en una nueva, ocultar o volver a mostrar el bloque que la imprime vacía o precarga el mes, como la plantilla', () => {
+    const company = 'marzo de 2027'
+    const monthly = nueva(company)
+    const block = monthly.bloques[0].clave
+    const hide = (state: typeof monthly) =>
+      reduceEditor(state, {
+        tipo: 'bloque',
+        clave: block,
+        changes: { hidden: true },
+        companyNextUpdate: company,
+      })
+    // Oculto, el PDF no imprime el mes: no se guarda uno que nadie eligió (no entra sin motivo en la cola de Inicio).
+    const hidden = hide(monthly)
+    expect(hidden).toMatchObject({
+      proximaActualizacion: '',
+      datos: { proxima_actualizacion: '' },
+    })
+    expect(
+      payload({ ...hidden, cliente: CLIENTE, contactoId: CONTACTO }).p_datos
+        .fecha_proxima_actualizacion,
+    ).toBeNull()
+    // Visible otra vez, vuelve el precargado; restaurar los textos de la plantilla, también.
+    const shown = reduceEditor(hidden, {
+      tipo: 'bloque',
+      clave: block,
+      changes: { hidden: false },
+      companyNextUpdate: company,
+    })
+    expect(shown.proximaActualizacion).toBe('2027-03')
+    expect(
+      reduceEditor(hidden, {
+        tipo: 'restaurarBloques',
+        bloques: TEMPLATE_MONTHLY.bloques,
+        companyNextUpdate: company,
+      }).proximaActualizacion,
+    ).toBe('2027-03')
+    // Editar el texto sin tocar la variable no cambia el mes, aunque esté vacío.
+    const emptied = reduceEditor(monthly, {
+      tipo: 'campo',
+      campo: 'proximaActualizacion',
+      value: '',
+    })
+    expect(
+      reduceEditor(emptied, {
+        tipo: 'bloque',
+        clave: block,
+        changes: { contenido: 'Próxima: {{proxima_actualizacion}}' },
+        companyNextUpdate: company,
+      }).proximaActualizacion,
+    ).toBe('')
+    // Un mes elegido a mano se conserva; sin el texto de la empresa (plantillas) o en una guardada, no se toca.
+    const chosen = reduceEditor(monthly, {
+      tipo: 'campo',
+      campo: 'proximaActualizacion',
+      value: '2027-05',
+    })
+    expect(hide(chosen).proximaActualizacion).toBe('2027-05')
+    expect(
+      reduceEditor(monthly, {
+        tipo: 'bloque',
+        clave: block,
+        changes: { hidden: true },
+      }).proximaActualizacion,
+    ).toBe('2027-03')
+    expect(hide({ ...monthly, id: ID }).proximaActualizacion).toBe('2027-03')
+  })
+
+  it('«Basar en la última»: un mes copiado que ya no sirve se vacía y se precarga como en una nueva', () => {
+    // La copia llega como una nueva con la fecha de hoy (17/12/2026) y el mes y el texto de la cotización anterior.
+    const copy = (month: string) => ({
+      ...nueva(),
+      proximaActualizacion: month,
+      datos: {
+        ...nueva().datos,
+        proxima_actualizacion: month ? 'texto de la anterior' : 'noviembre',
+      },
+    })
+    // Vencido, vacío o a medio escribir: toma el de la empresa si sirve…
+    for (const month of ['2026-11', '', '0002-11']) {
+      expect(nextUpdateOfCopy(copy(month), 'marzo de 2027')).toMatchObject({
+        proximaActualizacion: '2027-03',
+        datos: { proxima_actualizacion: 'marzo de 2027' },
+      })
+      // …y si no, queda vacío, sin el texto de la anterior (falta para enviar).
+      const empty = nextUpdateOfCopy(copy(month), 'noviembre de 2026')
+      expect(empty).toMatchObject({
+        proximaActualizacion: '',
+        datos: { proxima_actualizacion: '' },
+      })
+      expect(pendingListEditor(empty, CATALOGOS).variables).toContain(
+        'proxima_actualizacion',
+      )
+    }
+    // Un mes que sigue vigente se conserva tal cual.
+    const current = copy('2027-01')
+    expect(nextUpdateOfCopy(current, 'marzo de 2027')).toBe(current)
+    // Por jornada (el texto no la usa) o una guardada: no se toca.
+    const daily = {
+      ...nueva(undefined, TEMPLATE_DAILY),
+      proximaActualizacion: '2026-01',
+    }
+    expect(nextUpdateOfCopy(daily, 'marzo de 2027')).toBe(daily)
+    const saved = { ...copy('2026-11'), id: ID }
+    expect(nextUpdateOfCopy(saved, 'marzo de 2027')).toBe(saved)
+  })
+
+  it('una guardada no se precarga', () => {
+    const saved = { ...nueva('noviembre de 2026'), id: ID }
+    expect(
+      reduceEditor(saved, {
+        tipo: 'plantilla',
+        plantilla: TEMPLATE_MONTHLY,
+        companyNextUpdate: 'marzo de 2027',
+      }).proximaActualizacion,
+    ).toBe('')
   })
 })

@@ -1,9 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useRef } from 'react'
+import { useUnsavedChanges } from '@/components/app-shell/use-unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { FormActionResult } from './form-action'
+import { useFormChanges } from './use-form-changes'
 
 const ContextoSheet = createContext(false)
 export const useSheetForm = () => useContext(ContextoSheet)
@@ -116,6 +119,11 @@ export function SectionForm({
   )
 }
 
+/**
+ * La barra fija de acciones de un formulario. También avisa al salir con cambios sin guardar («Cancelar», el sidebar,
+ * las migas o la búsqueda global abren «¿Salir sin guardar?»): sin `changes`, los detecta comparando los valores del
+ * <form> que la contiene con los del montaje y con los de cada guardado exitoso de FormAction.
+ */
 export function ActionsForm({
   back,
   textButton,
@@ -123,6 +131,8 @@ export function ActionsForm({
   soloQuery = false,
   detail,
   disabled = false,
+  changes,
+  lost,
   children,
 }: {
   back: string
@@ -131,10 +141,29 @@ export function ActionsForm({
   soloQuery?: boolean
   detail?: React.ReactNode
   disabled?: boolean
+  /**
+   * Para los formularios que ya llevan la cuenta de sus cambios (estado de React, archivos subidos, un cliente elegido
+   * en un popover): reemplaza la detección por los valores del <form>.
+   */
+  changes?: boolean
+  /** Qué se pierde al salir sin guardar: completa «Si salís ahora, perdés …» («los cambios del equipo»). */
+  lost?: string
   children?: React.ReactNode
 }) {
+  const bar = useRef<HTMLDivElement>(null)
+  const result = useContext(FormActionResult)
+  useFormChanges(bar, {
+    enabled: changes === undefined && !soloQuery,
+    what: lost,
+    result,
+  })
+  useUnsavedChanges(Boolean(changes) && !soloQuery, { what: lost })
+
   return (
-    <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:left-60 md:px-9">
+    <div
+      ref={bar}
+      className="fixed inset-x-0 bottom-0 z-20 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:left-60 md:px-9"
+    >
       <div className="mx-auto flex max-w-6xl items-center justify-end gap-3">
         <p className="mr-auto hidden text-xs text-muted-foreground md:block">
           {detail ?? 'Los cambios se aplican al guardar.'}

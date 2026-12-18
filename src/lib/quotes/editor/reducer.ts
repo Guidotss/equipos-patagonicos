@@ -1,5 +1,10 @@
-import { isMonth, monthInLetters } from '@/lib/format/dates'
+import { isEditable } from '../actions-status'
 import { newKey } from './keys'
+import {
+  syncDefaultNextUpdate,
+  usesNextUpdate,
+  withNextUpdate,
+} from './next-update'
 import { applyTemplate, createEditorBlocks } from './state'
 import type { ActionEditor, ItemEditor, StatusEditor } from './types'
 
@@ -72,15 +77,129 @@ function renameSection(
   )
 }
 
+/**
+ * Bonificar guarda el precio escrito (priceBeforeComplimentary) y desmarcar lo devuelve. Una fila que llega bonificada
+ * de la base no lo tiene: al desmarcarla vuelve a pedir el precio.
+ */
 function updateItem(
   item: ItemEditor,
   changes: Partial<Omit<ItemEditor, 'clave'>>,
 ): ItemEditor {
   const updated = { ...item, ...changes, clave: item.clave }
-  if (updated.isComplimentary) return { ...updated, precio: '0' }
-  if (item.isComplimentary && changes.isComplimentary === false)
-    return { ...updated, precio: '' }
+  if (updated.isComplimentary) {
+    return item.isComplimentary
+      ? { ...updated, precio: '0' }
+      : { ...updated, precio: '0', priceBeforeComplimentary: item.precio }
+  }
+  if (item.isComplimentary && changes.isComplimentary === false) {
+    const { priceBeforeComplimentary, ...rest } = updated
+    return { ...rest, precio: priceBeforeComplimentary ?? '' }
+  }
   return updated
+}
+
+/**
+ * Las filas que siguen en la grilla y estaban más cerca de `key` en `order`, arriba y abajo (las borradas en el medio
+ * no cuentan): entre esas dos estaba el ítem al borrarse.
+ */
+function orderNeighbors(
+  items: ItemEditor[],
+  key: string,
+  order: string[] = [],
+): { previous?: string; next?: string } {
+  const at = order.indexOf(key)
+  if (at < 0) return {}
+  const present = new Set(items.map((item) => item.clave))
+  const previous = order.slice(0, at).findLast((other) => present.has(other))
+  const next = order.slice(at + 1).find((other) => present.has(other))
+  return { previous, next }
+}
+
+/**
+ * Dónde vuelve un ítem borrado: detrás de la fila más cercana que tenía arriba en `order` y que sigue en la grilla; si
+ * no queda ninguna, delante de la más cercana que tenía abajo. Así, deshacer varios borrados en cualquier orden, o
+ * después de mover otras filas, no lo deja en un lugar ajeno. Sin `order` (o sin vecinas), vuelve a `index`.
+ */
+function restorePosition(
+  items: ItemEditor[],
+  index: number,
+  neighbors: { previous?: string; next?: string },
+): number {
+  const positions = new Map(items.map((item, i) => [item.clave, i]))
+  if (neighbors.previous !== undefined)
+    return (positions.get(neighbors.previous) ?? -1) + 1
+  if (neighbors.next !== undefined)
+    return positions.get(neighbors.next) ?? items.length
+  return Number.isInteger(index)
+    ? Math.min(Math.max(index, 0), items.length)
+    : items.length
+}
+
+/**
+ * La sección con la que vuelve: si queda pegado a una fila de su racha al borrarse, la que tenga ahora esa fila
+ * (aunque se haya renombrado o movido). Si vuelve justo entre las dos filas que tenía alrededor al borrarse, la suya:
+ * así estaba, aunque partiera en dos la sección de ellas (que al borrarlo se había juntado). Si no, y cae en el medio
+ * de otra sección, esa (la misma regla que moveItem), para no partirla.
+ */
+function restoredSection(
+  items: ItemEditor[],
+  position: number,
+  item: ItemEditor,
+  neighbors: { previous?: string; next?: string },
+  sectionMates: string[] = [],
+): string {
+  const previous = items[position - 1]
+  const next = items[position]
+  const mates = new Set(sectionMates)
+  const mate = [previous, next].find((row) => row && mates.has(row.clave))
+  if (mate) return mate.seccion
+  const between =
+    previous?.clave === neighbors.previous && next?.clave === neighbors.next
+  if (between) return item.seccion
+  if (previous && next && previous.seccion === next.seccion)
+    return previous.seccion
+  return item.seccion
+}
+
+/** Vuelve a poner un ítem borrado en su lugar (ver restorePosition y restoredSection). */
+function restoreItem(
+  items: ItemEditor[],
+  action: Extract<ActionEditor, { tipo: 'restoreItem' }>,
+): ItemEditor[] {
+  const { item } = action
+  if (items.some((current) => current.clave === item.clave)) return items
+  const neighbors = orderNeighbors(items, item.clave, action.order)
+  const position = restorePosition(items, action.index, neighbors)
+  const seccion = restoredSection(
+    items,
+    position,
+    item,
+    neighbors,
+    action.sectionMates,
+  )
+  return insert(
+    items,
+    position,
+    seccion === item.seccion ? item : { ...item, seccion },
+  )
+}
+
+/**
+ * En una nueva, si los textos empiezan o dejan de usar la próxima actualización (se oculta, se muestra o se edita el
+ * bloque que la imprime), el mes precargado la sigue como al cambiar de plantilla: se precarga si falta o se vacía si
+ * era el precargado (syncDefaultNextUpdate). Un mes elegido a mano queda; sin el texto de la empresa no se toca.
+ */
+function followNextUpdate(
+  before: StatusEditor,
+  after: StatusEditor,
+  companyNextUpdate: string | undefined,
+): StatusEditor {
+  if (
+    companyNextUpdate === undefined ||
+    usesNextUpdate(before) === usesNextUpdate(after)
+  )
+    return after
+  return syncDefaultNextUpdate(after, companyNextUpdate)
 }
 
 /**
@@ -97,16 +216,7 @@ export function reduceEditor(
         // Un solo control llena la fecha y el texto del PDF (decisión 7). Vaciarlo borra también el texto: el PDF
         // vuelve al valor de la empresa, igual antes y después de recargar. Mientras no se toque, el texto que trajo
         // la fila se conserva.
-        return {
-          ...state,
-          proximaActualizacion: action.value,
-          datos: {
-            ...state.datos,
-            proxima_actualizacion: isMonth(action.value)
-              ? monthInLetters(action.value)
-              : '',
-          },
-        }
+        return withNextUpdate(state, action.value)
       }
       return { ...state, [action.campo]: action.value }
     case 'dato':
@@ -122,8 +232,13 @@ export function reduceEditor(
         cliente: action.cliente,
         contactoId: action.contactoId,
       }
-    case 'plantilla':
-      return applyTemplate(state, action.plantilla)
+    case 'plantilla': {
+      const next = applyTemplate(state, action.plantilla)
+      // En una nueva, la próxima actualización sigue a la plantilla: se precarga si el texto la usa (decisión 7).
+      return action.companyNextUpdate === undefined
+        ? next
+        : syncDefaultNextUpdate(next, action.companyNextUpdate)
+    }
     case 'agregarItem': {
       const index = action.despuesOf
         ? state.items.findIndex((item) => item.clave === action.despuesOf)
@@ -157,6 +272,12 @@ export function reduceEditor(
         ...state,
         items: state.items.filter((item) => item.clave !== action.clave),
       }
+    case 'restoreItem': {
+      // Un «Deshacer» que llega tarde (la cotización ya se aprobó o se rechazó) no agrega filas que no se pueden guardar.
+      if (!isEditable(state)) return state
+      const items = restoreItem(state.items, action)
+      return items === state.items ? state : { ...state, items }
+    }
     case 'removeSectionItems': {
       const removedKeys = new Set(action.itemKeys)
       const items = state.items.filter((item) => !removedKeys.has(item.clave))
@@ -183,14 +304,18 @@ export function reduceEditor(
     case 'bloque':
       if (!state.bloques.some((block) => block.clave === action.clave))
         return state
-      return {
-        ...state,
-        bloques: state.bloques.map((block) =>
-          block.clave === action.clave
-            ? { ...block, ...action.changes, clave: block.clave }
-            : block,
-        ),
-      }
+      return followNextUpdate(
+        state,
+        {
+          ...state,
+          bloques: state.bloques.map((block) =>
+            block.clave === action.clave
+              ? { ...block, ...action.changes, clave: block.clave }
+              : block,
+          ),
+        },
+        action.companyNextUpdate,
+      )
     case 'moverBloque': {
       const index = state.bloques.findIndex(
         (block) => block.clave === action.clave,
@@ -201,7 +326,11 @@ export function reduceEditor(
       return { ...state, bloques: move(state.bloques, index, destination) }
     }
     case 'restaurarBloques':
-      return { ...state, bloques: createEditorBlocks(action.bloques) }
+      return followNextUpdate(
+        state,
+        { ...state, bloques: createEditorBlocks(action.bloques) },
+        action.companyNextUpdate,
+      )
     case 'guardado':
       return {
         ...state,

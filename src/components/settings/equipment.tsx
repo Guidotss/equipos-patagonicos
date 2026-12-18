@@ -219,7 +219,12 @@ export function FormEquipment({
               </Field>
             </Card>
           </SheetForm>
-          <ActionsForm back={LISTA} textButton={textSave} pendiente={pending} />
+          <ActionsForm
+            back={LISTA}
+            textButton={textSave}
+            pendiente={pending}
+            lost={equipo ? 'los cambios del equipo' : 'el equipo nuevo'}
+          />
         </Content>
       )}
     </FormAction>

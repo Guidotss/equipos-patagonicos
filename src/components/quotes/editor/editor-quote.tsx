@@ -5,6 +5,7 @@ import { SheetForm } from '@/components/form/structure-form'
 import { SaveTemplate } from '@/components/quotes/specials/save-template'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { reasonBlock } from '@/lib/quotes/actions-status'
 import { NEW_CONTEXT } from '@/lib/quotes/context-status'
 import { ActionsHeader } from './actions-editor'
 import { BandsEditor } from './bands-editor'
@@ -57,6 +58,7 @@ export function EditorQuote(props: QuoteEditorProps) {
     onChangeDraftSection,
     preparePurchaseOrder,
   } = useQuoteEditor(props)
+  const purchaseOrderBlock = reasonBlock('aprobar', pendingList)
   return (
     <div ref={root}>
       <Content className="pb-28 min-[90rem]:pb-8">
@@ -94,14 +96,21 @@ export function EditorQuote(props: QuoteEditorProps) {
         />
         {state.id && state.estado === 'enviada' ? (
           <div className="mb-4">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={preparePurchaseOrder}
+            {/* Aprueba, así que se bloquea como Aprobar mientras la franja amarilla tenga faltantes (el motivo va en el
+                title del envoltorio: un botón deshabilitado no recibe el puntero). */}
+            <span
+              title={purchaseOrderBlock ?? undefined}
+              className="inline-flex"
             >
-              Aprobar y cargar orden de compra
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || purchaseOrderBlock !== null}
+                onClick={preparePurchaseOrder}
+              >
+                Aprobar y cargar orden de compra
+              </Button>
+            </span>
           </div>
         ) : null}
         {warning ? (
@@ -152,6 +161,7 @@ export function EditorQuote(props: QuoteEditorProps) {
                 errors={errorsItems}
                 dispatch={dispatch}
                 onChangeDraftSection={onChangeDraftSection}
+                editable={editable}
               />
               <CardTexts
                 blocks={state.bloques}
@@ -162,6 +172,7 @@ export function EditorQuote(props: QuoteEditorProps) {
                 }
                 errors={errorsBlocks}
                 dispatch={dispatch}
+                companyNextUpdate={catalogs.empresa.proxima_actualizacion}
               />
             </SheetForm>
           </fieldset>

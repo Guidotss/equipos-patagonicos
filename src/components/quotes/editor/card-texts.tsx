@@ -20,6 +20,7 @@ export function CardTexts({
   template,
   errors,
   dispatch,
+  companyNextUpdate,
 }: {
   blocks: BlockEditor[]
   /** La plantilla de la cotización (también si está inactiva); null si no tiene. */
@@ -27,6 +28,11 @@ export function CardTexts({
   /** Los errores de guardado de los bloques, por clave de bloque (erroresDeBloques). */
   errors: Record<string, ErrorsBlock>
   dispatch: EditorDispatch
+  /**
+   * El texto de la empresa para la próxima actualización: en una cotización nueva, el mes precargado sigue a los
+   * bloques que la imprimen (ver la acción 'bloque'). Sin él (la plantilla), no se toca.
+   */
+  companyNextUpdate?: string
 }) {
   const [confirming, setConfirming] = useState(false)
   const buttonRestore = useRef<HTMLButtonElement>(null)
@@ -42,7 +48,11 @@ export function CardTexts({
    */
   function restoreAll() {
     if (!template) return
-    dispatch({ tipo: 'restaurarBloques', bloques: template.bloques })
+    dispatch({
+      tipo: 'restaurarBloques',
+      bloques: template.bloques,
+      companyNextUpdate,
+    })
     requestAnimationFrame(() =>
       list.current?.querySelector<HTMLElement>('input, button')?.focus(),
     )
@@ -120,6 +130,7 @@ export function CardTexts({
               }
               errors={errors[block.clave] ?? WITHOUT_ERRORS}
               dispatch={dispatch}
+              companyNextUpdate={companyNextUpdate}
             />
           ))}
         </div>

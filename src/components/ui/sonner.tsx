@@ -32,6 +32,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: 'cn-toast',
+          // En el celular, la acción del aviso («Deshacer») se toca en 44 px como el resto de la app.
+          actionButton: 'max-sm:min-h-11',
         },
       }}
       {...props}

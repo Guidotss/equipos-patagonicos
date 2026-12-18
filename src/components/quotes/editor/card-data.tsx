@@ -5,6 +5,7 @@ import { Field } from '@/components/form/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { isEditable } from '@/lib/quotes/actions-status'
 import type { FieldData } from '@/lib/quotes/data'
 import {
   ID_FIELD,
@@ -13,6 +14,10 @@ import {
   textNextUpdate,
   type EditorDispatch,
 } from '@/lib/quotes/editor-screen'
+import {
+  MESSAGE_NEXT_UPDATE_BEFORE_DATE,
+  errorNextUpdate,
+} from '@/lib/quotes/editor/next-update'
 import type {
   CatalogsEditor,
   PendingList,
@@ -178,10 +183,28 @@ export function CardData({
     state.datos.proxima_actualizacion,
     catalogs.empresa.proxima_actualizacion,
   )
-  const missingNext =
-    missing.has('proxima_actualizacion') && state.proximaActualizacion === ''
-  const nextUpdateError =
+  // Un mes anterior a la fecha se marca mientras se elige, sin esperar a guardar (decisión 7). Esa regla se calcula
+  // siempre con lo que hay: la copia que dejó el último guardado no queda a la vista después de corregir el mes. En una
+  // aprobada o rechazada (solo lectura, PDF congelado) no se marca nada: la fecha se cambia en «Seguimiento interno».
+  const editable = isEditable(state)
+  const savedNextUpdateError =
     errors.proximaActualizacion ?? errors['datos.proxima_actualizacion']
+  const nextUpdateError =
+    (savedNextUpdateError === MESSAGE_NEXT_UPDATE_BEFORE_DATE
+      ? undefined
+      : savedNextUpdateError) ??
+    (editable ? errorNextUpdate(state) : null) ??
+    undefined
+  const missingNext =
+    editable &&
+    missing.has('proxima_actualizacion') &&
+    nextUpdateError === undefined
+  // Si el texto la usa y no hay mes, el PDF cae al texto de respaldo: se aclara que hace falta elegirlo.
+  const helpNext = !textNext
+    ? undefined
+    : missingNext
+      ? `Elegí el mes. Sin elegir, el PDF dice «${textNext}».`
+      : `En el PDF: «${textNext}»`
 
   return (
     <Card compacta titulo="Datos de esta cotización">
@@ -189,6 +212,7 @@ export function CardData({
         <SelectorTemplate
           state={state}
           templates={catalogs.plantillas}
+          companyNextUpdate={catalogs.empresa.proxima_actualizacion}
           error={errors.templateId ?? errors.formato}
           dispatch={dispatch}
         />
@@ -274,7 +298,7 @@ export function CardData({
           id={ID_FIELD.proximaActualizacion}
           label="Próxima actualización"
           error={nextUpdateError}
-          help={textNext ? `En el PDF: «${textNext}»` : undefined}
+          help={helpNext}
         >
           <Input
             id={ID_FIELD.proximaActualizacion}

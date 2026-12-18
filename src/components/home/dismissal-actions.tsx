@@ -27,13 +27,34 @@ const ROW_ACTION = '[data-row-action]'
  */
 function focusAfterRemoval(from: HTMLElement | null, headingId: string) {
   const row = from?.closest('li')
+  const list = row?.parentElement
+  const position = row && list ? Array.from(list.children).indexOf(row) : -1
   const sibling = row?.nextElementSibling ?? row?.previousElementSibling
+  const rowAction = (item: Element | undefined) =>
+    item?.querySelector<HTMLElement>(ROW_ACTION) ??
+    item?.querySelector<HTMLElement>('a[href]') ??
+    null
+  const focus = (target: HTMLElement | null) =>
+    (target ?? document.getElementById(headingId))?.focus()
   return () => {
-    const target = sibling?.isConnected
-      ? (sibling.querySelector<HTMLElement>(ROW_ACTION) ??
-        sibling.querySelector<HTMLElement>('a[href]'))
-      : null
-    ;(target ?? document.getElementById(headingId))?.focus()
+    const target = sibling?.isConnected ? rowAction(sibling) : null
+    focus(target)
+    // La cola llega actualizada con la respuesta y puede sacar también la fila que recibió el foco (otra persona la
+    // resolvió mientras tanto). Si el foco se pierde con ella, pasa a la fila que quedó en ese lugar o al título.
+    const section = document.getElementById(headingId)?.closest('section')
+    if (!target || !list || !section) return
+    const observer = new MutationObserver(() => {
+      if (target.isConnected) return
+      observer.disconnect()
+      const active = document.activeElement
+      if (active && active !== document.body) return
+      const rows = list.isConnected
+        ? Array.from(list.children).filter((item) => item !== row)
+        : []
+      focus(rowAction(rows[Math.min(position, rows.length - 1)]))
+    })
+    observer.observe(section, { childList: true, subtree: true })
+    window.setTimeout(() => observer.disconnect(), 5000)
   }
 }
 

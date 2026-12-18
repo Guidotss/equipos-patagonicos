@@ -146,7 +146,12 @@ export function SignerForm({
               />
             </Card>
           </SheetForm>
-          <ActionsForm back={LISTA} textButton={textSave} pendiente={pending} />
+          <ActionsForm
+            back={LISTA}
+            textButton={textSave}
+            pendiente={pending}
+            lost={initial ? 'los cambios del firmante' : 'el firmante nuevo'}
+          />
         </Content>
       )}
     </FormAction>

@@ -14,6 +14,7 @@ import { previousInProgress } from './service/persistence'
 import { executeRpc, mapRpcError } from './service/rpc'
 import {
   requireApprovable,
+  requireNextUpdate,
   requireSendable,
   requireVersion,
 } from './service/rules'
@@ -41,6 +42,7 @@ export async function approveWithPurchaseOrder(
   const { fila: row, source } = await requireQuoteSource(supabase, id)
   requireVersion(row, version)
   requireApprovable(row, documentData.fecha ?? todayArgentina())
+  requireNextUpdate(row, source)
   if (documentData.tipo !== 'orden_compra')
     throw new ErrorQuote('Elegí una orden de compra')
   let path: string | undefined
@@ -72,6 +74,7 @@ export async function sendQuote(
   const { fila: row, source } = await requireQuoteSource(supabase, id)
   requireVersion(row, version)
   requireSendable(row)
+  requireNextUpdate(row, source)
 
   const pdf = await renderQuote(documentComplete(source))
   const path = `cotizaciones/${id}/enviada-${Date.now()}.pdf`
@@ -112,6 +115,7 @@ export async function approveQuote(
   requireVersion(row, version)
   const dateApproval = date ?? todayArgentina()
   requireApprovable(row, dateApproval)
+  requireNextUpdate(row, source)
 
   let path: string | undefined
   if (row.origen !== 'importada') {

@@ -18,6 +18,10 @@ import { createClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/validation'
 import { withBudgetSubjects } from '@/lib/budgets/subjects'
 import { isPaymentOnlyUnresolved } from '@/lib/budgets/balance'
+import {
+  invoiceReconciliation,
+  invoiceSharesForBudget,
+} from '@/lib/budgets/invoice-shares'
 
 export const metadata: Metadata = { title: 'Presupuesto' }
 export default async function BudgetPage({
@@ -80,6 +84,16 @@ export default async function BudgetPage({
     typeof consulta.factura === 'string' && isUuid(consulta.factura)
       ? consulta.factura
       : undefined
+  // La parte de este trabajo en cada factura, con la misma cuenta que «Saldo a cobrar» (v_presupuestos).
+  const invoiceShares = invoiceSharesForBudget(contexto, id)
+  const reconciliation = invoiceReconciliation({
+    shares: invoiceShares,
+    linkedInvoiceIds: documentos
+      .filter((item) => item.tipo === 'factura' && !item.deleted_at)
+      .map((item) => item.id),
+    advances: budget.exact_advances,
+    balance: budget.exact_balance,
+  })
   const indicadores = [
     ['orden de compra', 'órdenes de compra', budget.ordenes_compra],
     ['remito', 'remitos', budget.remitos],
@@ -174,6 +188,8 @@ export default async function BudgetPage({
           anulados={budget.presupuesto_estado === 'anulado'}
           aplicaciones={aplicaciones.data!}
           financeByDocument={contexto.financeByDocument}
+          invoiceShares={invoiceShares}
+          reconciliation={reconciliation}
         />
         <div className="flex justify-between gap-4 text-sm">
           <Link

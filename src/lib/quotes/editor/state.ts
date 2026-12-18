@@ -3,6 +3,7 @@ import { readData } from '../data'
 import { EDITOR_STATUSES, EDITOR_FORMATS, EDITOR_ORIGINS } from './constants'
 import { textPrice, textQuantity } from './numbers'
 import { newKey } from './keys'
+import { syncDefaultNextUpdate } from './next-update'
 import type {
   BlockEditor,
   RowEditor,
@@ -29,11 +30,15 @@ export function createEditorBlocks(blocks: Block[]): BlockEditor[] {
   }))
 }
 
-/** Una cotización nueva: borrador de la app, con la plantilla aplicada si hay una. */
+/**
+ * Una cotización nueva: borrador de la app, con la plantilla aplicada si hay una. Con `companyNextUpdate` (el texto de
+ * la empresa) precarga la próxima actualización si el texto la usa (decisión 7); las plantillas no la llevan.
+ */
 export function statusNew(args: {
   plantilla: TemplateEditor | null
   firmanteId: string
   today: string
+  companyNextUpdate?: string
 }): StatusEditor {
   const empty: StatusEditor = {
     id: null,
@@ -58,7 +63,10 @@ export function statusNew(args: {
     bloques: [],
     replacesA: null,
   }
-  return args.plantilla ? applyTemplate(empty, args.plantilla) : empty
+  const state = args.plantilla ? applyTemplate(empty, args.plantilla) : empty
+  return args.companyNextUpdate === undefined
+    ? state
+    : syncDefaultNextUpdate(state, args.companyNextUpdate)
 }
 
 /** El estado de una cotización guardada, tal como la lee la página (ver SELECT_EDITOR). */

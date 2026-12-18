@@ -554,6 +554,89 @@ test.describe('editor de cotizaciones', () => {
     await expect(page.getByText('En el PDF: «noviembre de 2027»')).toBeVisible()
   })
 
+  test('en la mensual, la próxima actualización falta para enviar y no puede ser anterior a la fecha (decisión 7)', async ({
+    page,
+  }) => {
+    await iniciarSession(page)
+    await page.goto('/cotizaciones/nueva')
+    // La nueva arranca con la mensual, cuyo texto usa {{proxima_actualizacion}}.
+    await expect(page.getByRole('radio', { name: 'Mensual' })).toBeChecked()
+    const fecha = page.getByLabel('Fecha', { exact: true })
+    const next = page.getByLabel('Próxima actualización', { exact: true })
+    const band = page.getByText(/^Para enviar falta completar:/)
+    const missing = band.getByRole('button', {
+      name: 'Próxima actualización',
+      exact: true,
+    })
+    const beforeDate = page.getByText(
+      'La próxima actualización no puede ser anterior a la fecha de la cotización',
+    )
+    await fecha.fill('2027-03-10')
+
+    // Vacía falta aunque la empresa tenga un texto de respaldo, y el nombre lleva al campo.
+    await next.fill('')
+    await expect(missing).toBeVisible()
+    await missing.click()
+    await expect(next).toBeFocused()
+
+    // Un mes anterior al de la fecha se marca enseguida, sigue faltando y no se guarda.
+    await next.fill('2027-02')
+    await expect(beforeDate).toBeVisible()
+    await expect(next).toHaveAttribute('aria-invalid', 'true')
+    await expect(missing).toBeVisible()
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+    await expect(beforeDate).toBeVisible()
+    await expect(page).toHaveURL(/\/cotizaciones\/nueva$/)
+
+    // El mes de la fecha sirve: deja de faltar y dice qué imprime el PDF.
+    await next.fill('2027-03')
+    await expect(beforeDate).toBeHidden()
+    await expect(next).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(missing).toHaveCount(0)
+    await expect(page.getByText('En el PDF: «marzo de 2027»')).toBeVisible()
+
+    // La plantilla por jornada no usa la variable: vacía no falta.
+    await next.fill('')
+    await expect(missing).toBeVisible()
+    await page.getByRole('radio', { name: 'Por jornada' }).click()
+    await expect(page.getByRole('radio', { name: 'Por jornada' })).toBeChecked()
+    await expect(missing).toHaveCount(0)
+  })
+
+  test('la barra de migas queda por encima de los controles de los ítems al bajar', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 805 })
+    await iniciarSession(page)
+    await page.goto('/cotizaciones/nueva')
+    for (const name of ['Opciones del ítem 1', 'Eliminar ítem 1']) {
+      const control = page.getByRole('button', { name, exact: true })
+      await expect(control).toBeVisible()
+      // Se lleva el control debajo de la barra fija de arriba (56 px) y se mira qué recibe el clic en su centro.
+      const hit = await control.evaluate((element) => {
+        window.scrollBy({
+          top: element.getBoundingClientRect().top - 16,
+          behavior: 'instant',
+        })
+        const box = element.getBoundingClientRect()
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        const top = document.elementFromPoint(x, y)
+        return {
+          y,
+          control: element.contains(top),
+          bar: Boolean(
+            top?.closest('nav[aria-label="Ruta de navegación"]') ??
+            top?.querySelector('nav[aria-label="Ruta de navegación"]'),
+          ),
+        }
+      })
+      expect(hit.y).toBeLessThan(56)
+      expect(hit.control).toBe(false)
+      expect(hit.bar).toBe(true)
+    }
+  })
+
   test('una cotización cargada se muestra en solo lectura', async ({
     page,
   }) => {
@@ -832,6 +915,113 @@ test.describe('grilla de ítems de una cotización guardada', () => {
     await expect(page.getByText('Cotización guardada')).toBeVisible()
     await page.reload()
     await expect(price).toHaveValue('210.000,00')
+  })
+
+  test('eliminar un ítem avisa con Deshacer, que lo devuelve a su lugar con sus datos', async ({
+    page,
+  }) => {
+    const id = await quoteGuardada()
+    await iniciarSession(page)
+    await page.goto(`/cotizaciones/${id}`)
+    const descripcion = (numero: number) =>
+      page.getByLabel(`Descripción del ítem ${numero}`, { exact: true })
+    const price = (numero: number) =>
+      page.getByLabel(`Precio del ítem ${numero}`, { exact: true })
+    const save = page.getByRole('button', { name: 'Guardar', exact: true })
+    await expect(price(1)).toHaveValue('1.950.000,00')
+    await expect(save).toBeDisabled()
+
+    await page
+      .getByRole('button', { name: 'Eliminar ítem 1', exact: true })
+      .click()
+    await expect(descripcion(1)).toHaveValue('Hora adicional de grúa')
+    await expect(save).toBeEnabled()
+    // El aviso nombra el ítem por su descripción: el número cambia en cuanto se borra o se mueve otra fila.
+    await page
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: 'Se eliminó «Alquiler jornada de grúa»' })
+      .getByRole('button', { name: 'Deshacer', exact: true })
+      .click()
+
+    // Vuelve primero, con su sección, su precio y el foco; no queda nada para guardar.
+    await expect(descripcion(1)).toHaveValue('Alquiler jornada de grúa')
+    await expect(descripcion(1)).toBeFocused()
+    await expect(price(1)).toHaveValue('1.950.000,00')
+    await expect(
+      page.getByLabel('Nombre de la sección 1', { exact: true }),
+    ).toHaveValue('Precios Jornada')
+    await expect(descripcion(2)).toHaveValue('Hora adicional de grúa')
+    await expect(save).toBeDisabled()
+
+    // Bonificada no pierde el precio escrito: al destildarla vuelve.
+    const mark = page.getByRole('checkbox', {
+      name: 'Bonificada del ítem 2',
+      exact: true,
+    })
+    await mark.check()
+    await expect(price(2)).toHaveValue('BONIFICADA')
+    await expect(save).toBeEnabled()
+    await mark.uncheck()
+    await expect(price(2)).toHaveValue('195.000,00')
+    await expect(save).toBeDisabled()
+
+    // Al salir sin guardar, el aviso se cierra: en otra pantalla «Deshacer» ya no tendría dónde devolver la fila.
+    await page
+      .getByRole('button', { name: 'Eliminar ítem 2', exact: true })
+      .click()
+    const undo = page
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: 'Se eliminó «Hora adicional de grúa»' })
+    await expect(undo).toBeVisible()
+    await page
+      .getByRole('navigation', { name: 'Principal' })
+      .getByRole('link', { name: 'Clientes', exact: true })
+      .click()
+    await page
+      .getByRole('dialog', { name: '¿Salir sin guardar?' })
+      .getByRole('button', { name: 'Salir sin guardar', exact: true })
+      .click()
+    await expect(page).toHaveURL(/\/clientes$/)
+    await expect(undo).toHaveCount(0)
+  })
+
+  test('al recargar la versión del servidor, el aviso de Deshacer se cierra: no duplica la fila', async ({
+    page,
+  }) => {
+    const id = await quoteGuardada()
+    await iniciarSession(page)
+    await page.goto(`/cotizaciones/${id}`)
+    const descripcion = (numero: number) =>
+      page.getByLabel(`Descripción del ítem ${numero}`, { exact: true })
+    await expect(descripcion(1)).toHaveValue('Alquiler jornada de grúa')
+
+    await page
+      .getByRole('button', { name: 'Eliminar ítem 1', exact: true })
+      .click()
+    const undo = page
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: 'Se eliminó «Alquiler jornada de grúa»' })
+    await expect(undo).toBeVisible()
+    // Otro guardó mientras tanto: «Recargar» trae la versión del servidor, que todavía tiene el ítem (con otra clave).
+    await withBase((db) =>
+      db.query(
+        'update public.cotizaciones set updated_at = now() where id = $1',
+        [id],
+      ),
+    )
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+    await page.getByRole('button', { name: 'Recargar' }).click()
+    await expect(undo).toBeVisible()
+    await page
+      .getByRole('group', {
+        name: 'Se descartan los cambios que no guardaste y se carga la versión actual.',
+      })
+      .getByRole('button', { name: 'Descartar y recargar' })
+      .click()
+    await expect(descripcion(1)).toHaveValue('Alquiler jornada de grúa')
+    await expect(undo).toHaveCount(0, { timeout: 2_000 })
+    await expect(descripcion(2)).toHaveValue('Hora adicional de grúa')
+    await expect(descripcion(3)).toHaveCount(0)
   })
 
   test('Ctrl/⌘+S con el foco en el nombre de una sección guarda el nombre nuevo', async ({
@@ -1148,6 +1338,70 @@ test.describe('vista previa del editor', () => {
     await expect(
       price.locator('xpath=following-sibling::*[@data-slot="amount-symbol"]'),
     ).toHaveCSS('opacity', '1')
+  })
+
+  test('una aprobada abierta con #seguimiento-interno enfoca la próxima actualización y la barra de abajo no tapa Guardar seguimiento', async ({
+    page,
+  }) => {
+    const { id } = await withBase((db) =>
+      crearQuoteComplete(db, { estado: 'aprobada' }),
+    )
+    creadas.push(id)
+    await page.setViewportSize({ width: 1200, height: 805 })
+    await iniciarSession(page)
+    await page.goto(`/cotizaciones/${id}#seguimiento-interno`)
+
+    const date = page.getByLabel('Próxima actualización de tarifa', {
+      exact: true,
+    })
+    await expect(date).toBeFocused()
+    await expect(date).toBeInViewport()
+    // El hash ya cumplió: al volver a montar la tarjeta (después de guardar) el foco no salta otra vez.
+    await expect(page).toHaveURL(new RegExp(`/cotizaciones/${id}$`))
+
+    // Al fondo de la página, el botón queda por encima de la barra fija de abajo (Vista previa).
+    const save = page.getByRole('button', {
+      name: 'Guardar seguimiento',
+      exact: true,
+    })
+    await page.evaluate(() =>
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: 'instant',
+      }),
+    )
+    const reachable = await save.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      return [box.top + 2, box.bottom - 2].every((y) =>
+        button.contains(document.elementFromPoint(box.left + box.width / 2, y)),
+      )
+    })
+    expect(reachable).toBe(true)
+
+    // Es adonde lleva «Actualizar» desde Inicio: con la fecha cambiada sin guardar, salir pregunta antes.
+    await date.fill('2026-11-15')
+    const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+    const list = page
+      .getByRole('navigation', { name: 'Ruta de navegación' })
+      .getByRole('link', { name: 'Cotizaciones', exact: true })
+    await list.click()
+    await expect(dialog).toContainText(
+      'Si salís ahora, perdés los cambios del seguimiento.',
+    )
+    await dialog
+      .getByRole('button', { name: 'Seguir editando', exact: true })
+      .click()
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(new RegExp(`/cotizaciones/${id}$`))
+    await expect(date).toHaveValue('2026-11-15')
+    // Guardado, sale sin preguntar.
+    await save.click()
+    await expect(
+      page.getByText('Seguimiento guardado', { exact: true }),
+    ).toBeVisible()
+    await list.click()
+    await expect(page).toHaveURL(/\/cotizaciones$/)
+    await expect(dialog).toHaveCount(0)
   })
 
   test('si la vista previa no responde un PDF (un HTML con 200 o un 500), avisa con Reintentar y no hay hoja', async ({
@@ -1538,6 +1792,54 @@ test.describe('acciones de estado del editor', () => {
     await expect(band).toBeHidden()
     await expect(send).toBeEnabled()
     await expect(approve).toBeEnabled()
+  })
+
+  test('si el texto usa la próxima actualización, sin mes una enviada no se aprueba, tampoco con la orden de compra', async ({
+    page,
+  }) => {
+    const { id } = await withBase(async (db) => {
+      const quote = await crearQuoteComplete(db)
+      // Enviada y con el bloque de la mensual que imprime {{proxima_actualizacion}}, sin mes elegido.
+      await db.query(
+        `update public.cotizaciones set estado = 'enviada', bloques = bloques || $2::jsonb where id = $1`,
+        [
+          quote.id,
+          JSON.stringify([
+            {
+              titulo: 'RENEGOCIACIÓN DE TARIFAS',
+              contenido:
+                'La próxima actualización se realizará en {{proxima_actualizacion}}.',
+            },
+          ]),
+        ],
+      )
+      return quote
+    })
+    creadas.push(id)
+    await iniciarSession(page)
+    await page.goto(`/cotizaciones/${id}`)
+
+    const band = page.getByText(/^Para enviar falta completar:/)
+    const approve = page.getByRole('button', { name: 'Aprobar', exact: true })
+    const purchaseOrder = page.getByRole('button', {
+      name: 'Aprobar y cargar orden de compra',
+      exact: true,
+    })
+    // El texto de la empresa no alcanza: falta el mes.
+    await expect(band).toHaveText(
+      'Para enviar falta completar: Próxima actualización',
+    )
+    await expect(approve).toBeDisabled()
+    await expect(purchaseOrder).toBeDisabled()
+
+    // El mes de la fecha de la cotización alcanza.
+    const fecha = await page.getByLabel('Fecha', { exact: true }).inputValue()
+    await page
+      .getByLabel('Próxima actualización', { exact: true })
+      .fill(fecha.slice(0, 7))
+    await expect(band).toBeHidden()
+    await expect(approve).toBeEnabled()
+    await expect(purchaseOrder).toBeEnabled()
   })
 
   for (const width of [1280, 390]) {
@@ -2211,5 +2513,138 @@ test.describe('conflicto de versión', () => {
     expect((await download).suggestedFilename()).toBe(
       `COTIZACION N° ${numero} VERTICE.pdf`,
     )
+  })
+})
+
+test.describe('aviso al salir con cambios sin guardar', () => {
+  const creadas: string[] = []
+
+  test.afterAll(async () => {
+    await withBase((db) =>
+      db.query('delete from public.cotizaciones where id = any($1::uuid[])', [
+        creadas,
+      ]),
+    )
+  })
+
+  test('el sidebar, las migas y la búsqueda global preguntan antes de descartar una cotización nueva', async ({
+    page,
+  }) => {
+    await iniciarSession(page)
+    await page.goto('/cotizaciones/nueva')
+    const lugar = page.getByLabel('Lugar del servicio', { exact: true })
+    await lugar.fill('Planta Loma Campana, Añelo')
+
+    const sidebar = page.getByRole('navigation', { name: 'Principal' })
+    const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+    const stay = dialog.getByRole('button', {
+      name: 'Seguir editando',
+      exact: true,
+    })
+    await sidebar.getByRole('link', { name: 'Inicio', exact: true }).click()
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText(
+      'Si salís ahora, perdés la cotización nueva.',
+    )
+    await expect(stay).toBeFocused()
+
+    // «Seguir editando» se queda con lo escrito y devuelve el foco al campo.
+    await stay.click()
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(/\/cotizaciones\/nueva$/)
+    await expect(lugar).toHaveValue('Planta Loma Campana, Añelo')
+    await expect(lugar).toBeFocused()
+
+    // Las migas también preguntan; Escape es seguir editando.
+    await page
+      .getByRole('navigation', { name: 'Ruta de navegación' })
+      .getByRole('link', { name: 'Cotizaciones', exact: true })
+      .click()
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(/\/cotizaciones\/nueva$/)
+
+    // La búsqueda global no recarga la página sin preguntar.
+    const search = page
+      .getByRole('search', { name: 'Búsqueda global' })
+      .getByRole('searchbox')
+    await search.fill('vertice')
+    await search.press('Enter')
+    await expect(dialog).toBeVisible()
+    await stay.click()
+    await expect(page).toHaveURL(/\/cotizaciones\/nueva$/)
+    await expect(lugar).toHaveValue('Planta Loma Campana, Añelo')
+
+    // «Salir sin guardar» va al destino sin volver a preguntar.
+    await sidebar.getByRole('link', { name: 'Inicio', exact: true }).click()
+    await dialog
+      .getByRole('button', { name: 'Salir sin guardar', exact: true })
+      .click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('en el celular, «Seguir editando» desde la búsqueda devuelve el foco al buscador, no al campo tapado', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await iniciarSession(page)
+    await page.goto('/cotizaciones/nueva')
+    const lugar = page.getByLabel('Lugar del servicio', { exact: true })
+    await lugar.fill('Planta Loma Campana, Añelo')
+
+    await page
+      .getByRole('button', { name: 'Abrir búsqueda global', exact: true })
+      .click()
+    const searchDialog = page.getByRole('dialog', {
+      name: 'Buscar en todo el sistema',
+    })
+    const search = searchDialog.getByRole('searchbox')
+    await search.fill('vertice')
+    await search.press('Enter')
+    const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+    await expect(dialog).toBeVisible()
+    await dialog
+      .getByRole('button', { name: 'Seguir editando', exact: true })
+      .click()
+    await expect(dialog).toBeHidden()
+    // La búsqueda sigue abierta encima de la página: lo que se escribe va al buscador, no al campo de abajo.
+    await expect(searchDialog).toBeVisible()
+    await expect(search).toBeFocused()
+    await page.keyboard.type(' sur')
+    await expect(search).toHaveValue('vertice sur')
+    await expect(lugar).toHaveValue('Planta Loma Campana, Añelo')
+    await expect(page).toHaveURL(/\/cotizaciones\/nueva$/)
+  })
+
+  test('después de guardar se sale sin preguntar', async ({ page }) => {
+    const { id } = await withBase((db) => crearQuoteComplete(db))
+    creadas.push(id)
+    await iniciarSession(page)
+    await page.goto(`/cotizaciones/${id}`)
+    const lugar = page.getByLabel('Lugar del servicio', { exact: true })
+    const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+    const inicio = page
+      .getByRole('navigation', { name: 'Principal' })
+      .getByRole('link', { name: 'Inicio', exact: true })
+
+    await lugar.fill('Añelo, Neuquén (yacimiento)')
+    await inicio.click()
+    await expect(dialog).toContainText(
+      'Si salís ahora, perdés los cambios de la cotización.',
+    )
+    await dialog
+      .getByRole('button', { name: 'Seguir editando', exact: true })
+      .click()
+
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+    await expect(page.getByText('Cotización guardada')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Guardar', exact: true }),
+    ).toBeDisabled()
+    await inicio.click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(dialog).toHaveCount(0)
   })
 })

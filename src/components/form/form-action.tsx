@@ -1,11 +1,17 @@
 'use client'
 
-import { useActionState, useEffect, useId } from 'react'
+import { createContext, useActionState, useEffect, useId } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { STATUS_INITIAL, type ActionForm, type StatusForm } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 import { MessageForm } from './message-form'
+
+/**
+ * La última respuesta de la acción, para ActionsForm: después de un guardado exitoso, lo que hay en el formulario
+ * deja de ser un cambio sin guardar.
+ */
+export const FormActionResult = createContext<StatusForm | null>(null)
 
 /**
  * Formulario conectado a una Server Action: muestra errores, conserva lo escrito si falla,
@@ -58,7 +64,7 @@ export function FormAction({
   }, [estado, form])
 
   return (
-    <>
+    <FormActionResult.Provider value={estado}>
       {header?.({ pendiente: pending, form })}
       <form id={form} action={despachar} noValidate className="space-y-4">
         <fieldset
@@ -75,6 +81,6 @@ export function FormAction({
           </Button>
         )}
       </form>
-    </>
+    </FormActionResult.Provider>
   )
 }

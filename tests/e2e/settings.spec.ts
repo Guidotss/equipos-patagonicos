@@ -183,3 +183,30 @@ test('empresa: guarda el email sin borrar los valores históricos de tarifas', a
     })
   }
 })
+
+test('equipos: salir con cambios sin guardar pregunta, y sin cambios no', async ({
+  page,
+}) => {
+  await iniciarSession(page)
+  await page.goto('/configuracion/equipos/nuevo')
+  const name = page.getByLabel('Nombre')
+  const dialog = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
+  await name.fill('Grúa a medio cargar')
+
+  await page
+    .getByRole('navigation', { name: 'Principal' })
+    .getByRole('link', { name: 'Gruistas', exact: true })
+    .click()
+  await expect(dialog).toContainText('Si salís ahora, perdés el equipo nuevo.')
+  await dialog
+    .getByRole('button', { name: 'Seguir editando', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/configuracion\/equipos\/nuevo$/)
+  await expect(name).toHaveValue('Grúa a medio cargar')
+
+  // Lo escrito se borró: el formulario quedó como estaba y Cancelar sale directo.
+  await name.fill('')
+  await page.getByRole('link', { name: 'Cancelar', exact: true }).click()
+  await expect(page).toHaveURL(/\/configuracion\/equipos$/)
+  await expect(dialog).toHaveCount(0)
+})

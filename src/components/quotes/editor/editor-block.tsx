@@ -38,6 +38,7 @@ export function EditorBlock({
   original,
   errors,
   dispatch,
+  companyNextUpdate,
 }: {
   block: BlockEditor
   index: number
@@ -47,6 +48,8 @@ export function EditorBlock({
   /** Los errores de guardado de este bloque (por su clave: siguen acá aunque se mueva). */
   errors: ErrorsBlock
   dispatch: EditorDispatch
+  /** Ver CardTexts. */
+  companyNextUpdate?: string
 }) {
   const number = index + 1
   const id = `bloque-${block.clave}`
@@ -103,7 +106,7 @@ export function EditorBlock({
   }, [])
 
   const change = (changes: Partial<Omit<BlockEditor, 'clave'>>) =>
-    dispatch({ tipo: 'bloque', clave: block.clave, changes })
+    dispatch({ tipo: 'bloque', clave: block.clave, changes, companyNextUpdate })
 
   /**
    * Aplica una edición de la barra (o Ctrl/⌘+B) con el mismo mecanismo que el pegado: elige el tramo que cambia y lo

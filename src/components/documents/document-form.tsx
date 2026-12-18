@@ -87,6 +87,8 @@ export function DocumentForm(props: DocumentFormProps) {
     statusPending,
     statusErrors,
     changeStatus,
+    dirty,
+    lostWork,
   } = form
   const { duplicate, clientBudgets, availableDeliveryNotes, visibleOptions } =
     documentFormSelections({ ...form, options, document })
@@ -139,6 +141,9 @@ export function DocumentForm(props: DocumentFormProps) {
               values={values}
               changeField={changeField}
               visibleOptions={visibleOptions}
+              context={context}
+              finance={finance}
+              deliveryNotes={deliveryNotes}
             />
           )}
           {/* Sin tipo elegido solo se ve «Presupuesto y tipo»: los archivos se suben después, con el tipo ya definido. */}
@@ -255,6 +260,7 @@ export function DocumentForm(props: DocumentFormProps) {
                 finance={finance}
                 total={values.monto}
                 persistedIds={finance.persistedInstruments}
+                unsaved={dirty}
                 onStatus={changeStatus}
                 errors={statusErrors}
                 fieldErrors={errors}
@@ -309,6 +315,8 @@ export function DocumentForm(props: DocumentFormProps) {
               : 'Guardar documento'
         }
         pendiente={pending}
+        changes={dirty}
+        lost={lostWork}
         disabled={
           !ready ||
           statusPending ||

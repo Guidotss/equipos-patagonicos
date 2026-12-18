@@ -48,6 +48,8 @@ export function FormSpecial({
     asunto: '',
     notas: '',
   })
+  // Lo que había al abrir: el cliente se elige en un popover, fuera del <form>, así que ActionsForm recibe los cambios.
+  const [initialValues] = useState(() => JSON.stringify(values))
   const [archivo, setFile] = useState<File | null>(null)
   const [subido, setSubido] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -343,6 +345,18 @@ export function FormSpecial({
                 : 'Crear presupuesto')
           }
           disabled={busy}
+          changes={
+            cliente !== null ||
+            archivo !== null ||
+            JSON.stringify(values) !== initialValues
+          }
+          lost={
+            imported
+              ? 'la cotización a medio cargar'
+              : nextStep === 'invoice'
+                ? 'el trabajo a medio cargar'
+                : 'el presupuesto a medio cargar'
+          }
         />
       </form>
     </Content>

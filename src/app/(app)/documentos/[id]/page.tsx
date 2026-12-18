@@ -2,14 +2,16 @@ import { requireStaff } from '@/lib/auth'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { BarCrumbs, Content } from '@/components/app-shell/header'
-import { HeaderForm } from '@/components/form/structure-form'
+import { Content } from '@/components/app-shell/header'
 import { ActionsDocument } from '@/components/documents/actions-document'
 import { DocumentForm } from '@/components/documents/document-form'
+import {
+  DocumentHeadingCrumbs,
+  DocumentHeadingProvider,
+  DocumentHeadingTitle,
+} from '@/components/documents/document-type-heading'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { DOCUMENT_TYPES, type DocumentType } from '@/lib/documents/schemas'
 import { contextoDocument } from '@/lib/documents/queries'
-import { numberDocument } from '@/lib/documents/screens'
 import { createClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/validation'
 
@@ -49,9 +51,19 @@ export default async function DocumentPage({
   for (const result of [archivos, vinculos, aplicaciones])
     if (result.error) throw result.error
   const budgetId = vinculos.data![0]?.cotizacion_id
+  // El H1 y la última miga siguen al tipo del formulario: cambiarlo antes de guardar ya se ve arriba.
+  const heading = {
+    type: document.tipo,
+    invoiceType: document.tipo_comprobante,
+    number: document.numero,
+  }
   return (
-    <>
-      <BarCrumbs
+    <DocumentHeadingProvider
+      type={heading.type}
+      invoiceType={heading.invoiceType}
+    >
+      <DocumentHeadingCrumbs
+        {...heading}
         crumbs={[
           { texto: 'Presupuestos', href: '/presupuestos' },
           ...(budgetId
@@ -65,13 +77,10 @@ export default async function DocumentPage({
                 },
               ]
             : []),
-          { texto: numberDocument(document) },
         ]}
       />
       <Content className="max-w-6xl">
-        <HeaderForm
-          titulo={`${DOCUMENT_TYPES[document.tipo as DocumentType]} · ${numberDocument(document)}`}
-        />
+        <DocumentHeadingTitle {...heading} />
         {document.deleted_at ? (
           <>
             <Alert>
@@ -132,6 +141,6 @@ export default async function DocumentPage({
           />
         )}
       </Content>
-    </>
+    </DocumentHeadingProvider>
   )
 }

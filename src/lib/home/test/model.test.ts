@@ -11,6 +11,7 @@ import {
   homeView,
   isDismissibleQueue,
   isQueueHome,
+  nextUpdateStatus,
   pageValid,
   pendingAction,
   pendingHref,
@@ -86,6 +87,37 @@ describe('pendientes de Inicio', () => {
       href: '/documentos/doc-1',
       texto: 'Ver factura',
     })
+  })
+
+  it('«Actualizar» baja a la tarjeta de seguimiento de la cotización, donde se cambia la fecha', () => {
+    expect(
+      pendingAction(
+        { id: 'cot-1', presupuesto_id: 'cot-1', canLinkInvoice: false },
+        'actualizacion',
+      ),
+    ).toEqual({
+      href: '/cotizaciones/cot-1#seguimiento-interno',
+      texto: 'Actualizar',
+    })
+  })
+
+  it('Actualización de tarifa: la fila dice cuándo vence o cuándo venció, sin repetir el verbo de la acción', () => {
+    expect(nextUpdateStatus('2027-01-15', -29)).toEqual({
+      texto: 'Vence el 15/01/2027',
+      overdue: false,
+    })
+    // El mismo día todavía no venció (dias = hoy - fecha = 0).
+    expect(nextUpdateStatus('2026-12-17', 0)).toEqual({
+      texto: 'Vence el 17/12/2026',
+      overdue: false,
+    })
+    expect(nextUpdateStatus('2026-12-01', 16)).toEqual({
+      texto: 'Venció el 01/12/2026',
+      overdue: true,
+    })
+    expect(nextUpdateStatus('2026-12-20', null).texto).toBe(
+      'Vence el 20/12/2026',
+    )
   })
 
   it('solo Seguimiento, Falta OC, Para facturar y Actualización admiten omitir; Cobranzas no', () => {

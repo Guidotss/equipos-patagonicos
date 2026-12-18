@@ -129,7 +129,8 @@ export default async function QuotePage({
         actionInitial={actionInitial}
       />
       {row.estado === 'aprobada' || row.estado === 'rechazada' ? (
-        <Content className="max-w-5xl pt-0">
+        // Abajo, el mismo margen que el editor: la barra fija de abajo (< 90rem) no tapa «Guardar seguimiento».
+        <Content className="max-w-5xl pt-0 pb-28 min-[90rem]:pb-8">
           {row.estado === 'aprobada' ? (
             <Button asChild>
               <Link href={`/presupuestos/${id}`}>

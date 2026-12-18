@@ -16,10 +16,10 @@ Esta entrega aborda los dos primeros bloques del pendiente: formularios y cotiza
 
 ### Cotizaciones
 
-- Botón visible para borrar cada ítem, además del menú existente. Objetivo táctil de 44 px en móvil, nombre accesible por fila y foco útil al borrar.
+- Botón visible para borrar cada ítem, además del menú existente. Objetivo táctil de 44 px en móvil, nombre accesible por fila y foco útil al borrar. Borrar no pide confirmación: un aviso «Se eliminó «descripción» · Deshacer» vuelve a poner la fila con sus datos en su lugar, detrás de la fila que tenía arriba aunque se hayan borrado o movido otras, y con el nombre actual de su sección (nunca parte una sección en dos). El aviso se cierra si se sale del editor (17/12/2026).
 - Acción «Eliminar sección» con confirmación que identifica sección y cantidad. Se eliminan las claves de los ítems de esa sección concreta, no todos los ítems con un nombre coincidente. Cancelar/Escape conserva datos. No interferir con renombrado pendiente ni arrastre.
 - Duplicar genera un número nuevo y un borrador. El asunto termina en «bis» una sola vez; el original queda intacto. El flujo que duplica cambios sin guardar sigue la misma regla.
-- Un ítem puede marcarse «Bonificada». Conserva descripción, sección, cantidad y unidad; su precio persistido y total son cero. El precio deshabilitado y el PDF muestran «BONIFICADA». Quitar la marca después de recargar solicita un precio en lugar de inventar una tarifa anterior.
+- Un ítem puede marcarse «Bonificada». Conserva descripción, sección, cantidad y unidad; su precio persistido y total son cero. El precio deshabilitado y el PDF muestran «BONIFICADA». Quitar la marca después de recargar solicita un precio en lugar de inventar una tarifa anterior. En la misma sesión, quitarla devuelve el precio que estaba escrito al marcarla (17/12/2026).
 - Nuevo campo técnico `is_complimentary` en base y `isComplimentary` en código. Los registros/payloads anteriores sin campo equivalen a `false`; un precio cero antiguo no se convierte automáticamente en bonificación.
 - Propagar la marca por carga, validación, guardado, concurrencia, duplicación, plantillas, vista previa y PDF diario/mensual. No regenerar PDFs ya enviados ni alterar sus instantáneas.
 

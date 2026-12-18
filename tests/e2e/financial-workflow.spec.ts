@@ -477,6 +477,16 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
     await page.getByLabel('Importe', { exact: true }).nth(index).fill(value)
   await page.getByLabel('Referencia').nth(2).fill('CHEQUE-LISTA')
   await page.getByLabel('Fecha de la retención').fill('2024-06-20')
+  // Cada medio tiene un rótulo real, el mismo en su tarjeta y en «Destino del cobro»; los repetidos suman su posición.
+  const instrumentLabels = [
+    'Cheque nuevo · $ 40,00 · medio 1',
+    'Cheque nuevo · $ 40,00 · medio 2',
+    'Cheque N° CHEQUE-LISTA · $ 40,00',
+    'Retención · $ 20,00',
+  ]
+  await expect(page.locator('[data-instrument-card] h3')).toHaveText(
+    instrumentLabels,
+  )
   for (const [index, value] of ['40', '40', '40', '20'].entries()) {
     await page.getByRole('button', { name: 'Agregar destino' }).click()
     await page
@@ -492,6 +502,9 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
       .nth(4 + index)
       .fill(value)
   }
+  await expect(
+    page.getByLabel('Medio', { exact: true }).nth(4).locator('option'),
+  ).toHaveText(instrumentLabels)
   await page.getByRole('button', { name: 'Guardar documento' }).click()
   await expect(page).toHaveURL(new RegExp(`/presupuestos/${budgetId}$`))
   const paymentOnBudget = page
@@ -560,32 +573,33 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   await expect(
     stalePage.getByText('Listo para guardar', { exact: true }),
   ).toBeVisible()
+  // Las acciones del cheque se graban al confirmar, aparte de «Guardar cambios», en una franja propia de cada tarjeta.
   const checkRows = page
-    .locator('div.grid')
+    .locator('[data-instrument-card]')
     .filter({ has: page.getByRole('button', { name: 'Acreditar cheque' }) })
   await expect(checkRows).toHaveCount(2)
   const firstId = await checkRows
     .first()
-    .getByLabel('Estado')
+    .getByLabel('Estado', { exact: true })
     .getAttribute('id')
   const secondId = await checkRows
     .nth(1)
-    .getByLabel('Estado')
+    .getByLabel('Estado', { exact: true })
     .getAttribute('id')
   const first = page
-    .locator(`#${firstId}`)
-    .locator(
-      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " grid ")][1]',
-    )
+    .locator('[data-instrument-card]')
+    .filter({ has: page.locator(`#${firstId}`) })
   const second = page
-    .locator(`#${secondId}`)
-    .locator(
-      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " grid ")][1]',
-    )
-  await first.getByLabel('Fecha de acreditación').fill('2024-06-20')
+    .locator('[data-instrument-card]')
+    .filter({ has: page.locator(`#${secondId}`) })
+  await expect(first.locator('[data-instrument-status]')).toContainText(
+    'Estado del cheque · se aplica al confirmar',
+  )
   await page.getByLabel('Número (opcional)').fill('OP-CHEQUES-CAMBIADO')
   await first.getByRole('button', { name: 'Acreditar cheque' }).click()
   await expect(first.getByRole('alert')).toContainText('Guardá los cambios')
+  // Con cambios sin guardar ni siquiera se abre la confirmación.
+  await expect(first.getByLabel('Fecha de acreditación')).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({
@@ -617,18 +631,59 @@ test('acredita y rechaza cheques persistidos sin descartar cambios', async ({
   await orderAmount.pressSequentially(shownAmount)
   await orderAmount.press('Tab')
   await expect(orderAmount).toHaveValue(shownAmount)
+  await expect(first.getByRole('alert')).toHaveCount(0)
+  await first.getByRole('button', { name: 'Acreditar cheque' }).click()
+  const settlement = first.getByRole('group', {
+    name: '¿Acreditar el cheque de $ 40,00?',
+  })
+  await expect(settlement).toBeVisible()
+  // Como toda confirmación en el lugar, abre con el foco en «Cancelar».
+  await expect(
+    settlement.getByRole('button', { name: 'Cancelar' }),
+  ).toBeFocused()
   const settlementDate = first.getByLabel('Fecha de acreditación')
   await settlementDate.fill('2099-12-31')
-  await first.getByRole('button', { name: 'Acreditar cheque' }).click()
+  await first.getByRole('button', { name: 'Confirmar acreditación' }).click()
   await expect(settlementDate).toHaveAttribute('aria-invalid', 'true')
   await expect(settlementDate).toHaveAccessibleDescription(/que no sea futura/)
   await expect(settlementDate).toBeFocused()
-  await expect(first.getByLabel('Estado')).toHaveValue('pending')
+  await expect(first.getByLabel('Estado', { exact: true })).toHaveValue(
+    'pending',
+  )
   await settlementDate.fill('2024-06-20')
-  await first.getByRole('button', { name: 'Acreditar cheque' }).click()
-  await expect(first.getByLabel('Estado')).toHaveValue('cleared')
-  await second.getByRole('button', { name: 'Rechazar cheque' }).click()
-  await expect(second.getByLabel('Estado')).toHaveValue('rejected')
+  await first.getByRole('button', { name: 'Confirmar acreditación' }).click()
+  await expect(first.getByLabel('Estado', { exact: true })).toHaveValue(
+    'cleared',
+  )
+  await expect(settlement).toHaveCount(0)
+  // Rechazar pide confirmación con el cheque y su importe, y el motivo es obligatorio. Cancelar no graba nada.
+  const rejectButton = second.getByRole('button', { name: 'Rechazar cheque' })
+  await rejectButton.click()
+  const rejection = second.getByRole('group', {
+    name: '¿Rechazar el cheque de $ 40,00?',
+  })
+  await expect(rejection).toContainText('Se descuenta del cobro')
+  await rejection.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(rejection).toHaveCount(0)
+  await expect(rejectButton).toBeFocused()
+  await expect(second.getByLabel('Estado', { exact: true })).toHaveValue(
+    'pending',
+  )
+  await rejectButton.click()
+  const rejectionReason = second.getByLabel('Motivo del rechazo')
+  await second.getByRole('button', { name: 'Confirmar rechazo' }).click()
+  await expect(rejectionReason).toHaveAccessibleDescription(
+    'Indicá el motivo del rechazo.',
+  )
+  await expect(rejectionReason).toBeFocused()
+  await expect(second.getByLabel('Estado', { exact: true })).toHaveValue(
+    'pending',
+  )
+  await rejectionReason.fill('Cheque sin fondos')
+  await second.getByRole('button', { name: 'Confirmar rechazo' }).click()
+  await expect(second.getByLabel('Estado', { exact: true })).toHaveValue(
+    'rejected',
+  )
   const record = await withBase(
     async (db) =>
       (
@@ -1028,7 +1083,24 @@ test('recupera la capacidad propia y reemplaza un cheque rechazado conservando e
   )
   expect(originalCapacity).toMatch(/^0(?:\.00)?$/)
   await page.goto(`/documentos/${opId}`)
+  // No se llama «saldo»: el cheque por acreditar ya ocupa lugar en la factura, pero su saldo baja recién al acreditarse.
+  const invoiceBalances = page.getByRole('region', {
+    name: 'Disponible en las facturas',
+    exact: true,
+  })
+  await expect(invoiceBalances).toContainText(
+    'disponible sin esta orden $ 100,00 · esta orden $ 100,00 (por acreditar $ 40,00) · queda $ 0,00',
+  )
+  await expect(invoiceBalances).toContainText(
+    'Lo que está por acreditar ya ocupa lugar en la factura, pero su saldo baja recién cuando se acredita.',
+  )
   const invoices = page.getByLabel('Factura (opcional)')
+  // Cada destino ofrece la factura con lo que puede llevar él (lo que queda más lo suyo), no con el disponible sin esta
+  // orden, que es el mismo en todos y no dice cuánto entra en ese destino.
+  for (const [index, amount] of ['60,00', '40,00'].entries())
+    await expect(
+      invoices.nth(index).locator(`option[value="${invoiceId}"]`),
+    ).toHaveText(`FA FA-CAPACIDAD · disponible $ ${amount}`)
   await invoices.first().selectOption('')
   await expect(
     invoices.first().locator(`option[value="${invoiceId}"]`),
@@ -1052,7 +1124,32 @@ test('recupera la capacidad propia y reemplaza un cheque rechazado conservando e
 
   await page.goto(`/documentos/${opId}`)
   const checkStatus = page.locator(`#instrument-${checkId}-status`)
-  await page.getByRole('button', { name: 'Rechazar cheque' }).click()
+  const checkCard = page
+    .locator('[data-instrument-card]')
+    .filter({ has: checkStatus })
+  await expect(
+    checkCard.getByRole('heading', {
+      name: 'Cheque N° CH-REEMPLAZO · Banco original · $ 50,00',
+    }),
+  ).toBeVisible()
+  await checkCard.getByRole('button', { name: 'Rechazar cheque' }).click()
+  await expect(
+    checkCard.getByRole('group', {
+      name: '¿Rechazar el cheque N° CH-REEMPLAZO de $ 50,00?',
+    }),
+  ).toBeVisible()
+  await expect(checkStatus).toHaveValue('pending')
+  // El motivo vacío de la confirmación abierta no frena «Guardar cambios» con el aviso del navegador: lo valida la
+  // confirmación al confirmar.
+  await expect
+    .poll(() =>
+      page
+        .locator('form#nuevo-documento')
+        .evaluate((form: HTMLFormElement) => form.checkValidity()),
+    )
+    .toBe(true)
+  await checkCard.getByLabel('Motivo del rechazo').fill('Cheque sin fondos')
+  await checkCard.getByRole('button', { name: 'Confirmar rechazo' }).click()
   await expect(checkStatus).toHaveValue('rejected')
   for (const field of [
     'kind',

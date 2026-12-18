@@ -144,6 +144,7 @@ export function CompanyForm({
             textButton="Guardar cambios"
             pendiente={pending}
             soloQuery={soloQuery}
+            lost="los cambios de los datos de la empresa"
           />
         </Content>
       )}

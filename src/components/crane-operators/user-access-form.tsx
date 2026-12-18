@@ -10,6 +10,7 @@ import {
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { updateUserAccess } from '@/app/(app)/configuracion/users/actions'
+import { useUnsavedChanges } from '@/components/app-shell/use-unsaved-changes'
 import { Field } from '@/components/form/field'
 import { SectionForm } from '@/components/form/structure-form'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,9 @@ export function UserAccessForm({
   const saving = useRef(false)
   const ownAccount = currentUserId === user.userId
   const prefix = `user-${user.userId}`
+  useUnsavedChanges(role !== user.role || active !== user.active, {
+    what: `el cambio de acceso de ${user.name || user.email}`,
+  })
 
   useEffect(() => {
     if (!message) return

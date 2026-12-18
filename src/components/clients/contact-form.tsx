@@ -257,6 +257,7 @@ export function ContactForm({
               back={back}
               textButton={textSave}
               pendiente={pending}
+              lost={initial ? 'los cambios del contacto' : 'el contacto nuevo'}
             />
           </>
         )}

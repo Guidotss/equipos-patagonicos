@@ -95,10 +95,16 @@ export const schemaSaveDocument = z
           'Falta la versión financiera leída. Volvé a abrir el documento',
       })
     }
+    // Al pasar una factura u orden de pago guardada a otro tipo solo viajan la versión leída y el motivo: la base los
+    // pide para quitar la distribución, sin nada que distribuir.
     if (
       entrada.finance &&
       entrada.datos.tipo !== 'factura' &&
-      entrada.datos.tipo !== 'orden_pago'
+      entrada.datos.tipo !== 'orden_pago' &&
+      (!entrada.id ||
+        entrada.finance.invoiceAllocations !== undefined ||
+        entrada.finance.paymentInstruments !== undefined ||
+        entrada.finance.paymentAllocations !== undefined)
     ) {
       ctx.addIssue({
         code: 'custom',

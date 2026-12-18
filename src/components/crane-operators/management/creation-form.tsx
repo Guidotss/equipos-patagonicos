@@ -91,6 +91,7 @@ export function CreationForm() {
         back="/crane-operators"
         textButton="Crear gruista"
         pendiente={pending}
+        lost="el gruista nuevo"
         detail="El gruista podrá ingresar con la contraseña elegida."
       />
     </form>

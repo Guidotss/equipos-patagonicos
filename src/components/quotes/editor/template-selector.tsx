@@ -15,11 +15,14 @@ import { useRef, useState } from 'react'
 export function SelectorTemplate({
   state,
   templates,
+  companyNextUpdate,
   error,
   dispatch,
 }: {
   state: StatusEditor
   templates: TemplateEditor[]
+  /** El texto de la empresa: con él se precarga la próxima actualización si la plantilla la usa (decisión 7). */
+  companyNextUpdate?: string
   error?: string
   dispatch: EditorDispatch
 }) {
@@ -32,7 +35,7 @@ export function SelectorTemplate({
   function choose(template: TemplateEditor | undefined) {
     if (!template || template.id === state.templateId) return
     if (changesOfContent(state, current)) setPending(template)
-    else dispatch({ tipo: 'plantilla', plantilla: template })
+    else dispatch({ tipo: 'plantilla', plantilla: template, companyNextUpdate })
   }
 
   // Al cerrar la confirmación el foco vuelve a la opción elegida (después del render).
@@ -113,7 +116,11 @@ export function SelectorTemplate({
           detail="Se reemplazan el asunto, la introducción, los textos y los ítems."
           textConfirm="Cambiar plantilla"
           onConfirm={() => {
-            dispatch({ tipo: 'plantilla', plantilla: pending })
+            dispatch({
+              tipo: 'plantilla',
+              plantilla: pending,
+              companyNextUpdate,
+            })
             close()
           }}
           onCancelar={close}

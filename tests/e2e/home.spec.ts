@@ -325,6 +325,35 @@ test('cinco colas accionables con selección de remito/factura y navegación mó
     .toBe(true)
 })
 
+test('«Actualizar» de Actualización de tarifa baja hasta la fecha de la próxima actualización y la enfoca', async ({
+  page,
+}) => {
+  await iniciarSession(page)
+  await page.setViewportSize({ width: 1200, height: 805 })
+  await page.goto('/?cola=actualizacion')
+  const row = page.locator(`[data-pendiente="${budgetId}"]`)
+  // La fila dice cuándo venció; el verbo queda solo en la acción.
+  await expect(
+    row.getByText('Venció el 01/02/2018', { exact: true }),
+  ).toBeVisible()
+  await expect(row.getByText(/^Actualizar · \d{2}\/\d{2}\/\d{4}$/)).toHaveCount(
+    0,
+  )
+  const update = row.getByRole('link', { name: /^Actualizar/ })
+  await expect(update).toHaveAttribute(
+    'href',
+    `/cotizaciones/${budgetId}#seguimiento-interno`,
+  )
+  await update.click()
+  await expect(page).toHaveURL(new RegExp(`/cotizaciones/${budgetId}`))
+  const date = page.getByLabel('Próxima actualización de tarifa', {
+    exact: true,
+  })
+  await expect(date).toBeFocused()
+  await expect(date).toBeInViewport()
+  await expect(date).toHaveValue('2018-02-01')
+})
+
 test('vincula un remito pendiente desde Inicio eligiendo la factura existente', async ({
   page,
 }) => {

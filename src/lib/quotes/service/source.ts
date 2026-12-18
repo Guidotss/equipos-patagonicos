@@ -26,7 +26,7 @@ export async function loadQuoteSource(supabase: Client, id: string) {
     .from('cotizaciones')
     .select(
       `id, numero, fecha, formato, asunto, intro, validez_dias, mostrar_total, datos, bloques, estado, origen,
-       updated_at, pdf_aprobado_path, archivo_original_path, reemplaza_a,
+       updated_at, pdf_aprobado_path, archivo_original_path, reemplaza_a, fecha_proxima_actualizacion,
        cliente:clientes(razon_social, cuit),
        contacto:contactos(nombre, email),
        equipo:equipos(capacidad_tn, descripcion),

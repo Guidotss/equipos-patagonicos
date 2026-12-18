@@ -5,7 +5,10 @@ import type {
   PaymentAllocation,
   PaymentInstrument,
 } from '@/lib/finance/contracts'
-import { paymentInvoiceCapacity } from '.././payment-capacity'
+import {
+  paymentInvoiceCapacity,
+  paymentInvoiceLedger,
+} from '.././payment-capacity'
 
 const instrument: PaymentInstrument = {
   id: 'own',
@@ -129,5 +132,68 @@ describe('capacidad de factura al editar una OP', () => {
     expect(freshCapacity('invoice', { ...row, budgetId: 'other-work' })).toBe(
       BigInt(1000),
     )
+  })
+})
+
+describe('saldo de cada factura en «Destino del cobro»', () => {
+  const second = {
+    ...allocation,
+    id: 'second',
+    instrumentId: 'new',
+    amount: '40,01',
+  }
+  const draft = (amount: string) => ({
+    ...finance,
+    paymentInstruments: [instrument, { ...instrument, id: 'new' }],
+    paymentAllocations: [{ ...allocation, amount }, second],
+  })
+
+  it('muestra el mismo disponible en todas las filas y una sola línea por factura y trabajo', () => {
+    const ledger = paymentInvoiceLedger(
+      context,
+      new Set(['own']),
+      draft('60,00'),
+    )
+    expect(ledger.available('invoice', 'work')).toBe(BigInt(10001))
+    expect(ledger.balances()).toEqual([
+      {
+        invoiceId: 'invoice',
+        budgetId: 'work',
+        available: BigInt(10001),
+        applied: BigInt(10001),
+        pending: BigInt(0),
+        remaining: BigInt(0),
+      },
+    ])
+  })
+
+  it('separa lo que esta orden tiene por acreditar: ocupa lugar en la factura pero todavía no baja su saldo', () => {
+    const check = {
+      ...instrument,
+      id: 'new',
+      kind: 'check' as const,
+      status: 'pending' as const,
+    }
+    const [balance] = paymentInvoiceLedger(context, new Set(['own']), {
+      ...finance,
+      paymentInstruments: [instrument, check],
+      paymentAllocations: [{ ...allocation, amount: '60,00' }, second],
+    }).balances()
+    expect(balance).toMatchObject({
+      applied: BigInt(10001),
+      pending: BigInt(4001),
+      remaining: BigInt(0),
+    })
+    // Sin otras órdenes por acreditar, el saldo de la ficha y de Inicio es lo que queda más lo que está por acreditar.
+    expect(balance.remaining + balance.pending).toBe(BigInt(4001))
+  })
+
+  it('avisa cuánto se pasan los destinos', () => {
+    const [balance] = paymentInvoiceLedger(
+      context,
+      new Set(['own']),
+      draft('70,00'),
+    ).balances()
+    expect(balance.remaining).toBe(BigInt(-1000))
   })
 })

@@ -229,6 +229,7 @@ export function TemplateForm({
             back={LISTA}
             textButton="Guardar cambios"
             pendiente={pending}
+            lost="los cambios de la plantilla"
           />
         </Content>
       )}

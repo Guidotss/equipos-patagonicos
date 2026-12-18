@@ -16,7 +16,10 @@ import {
   totalGeneral,
   neighborOnRemove,
   neighborAfterRemoval,
+  orderWithRemoved,
+  removedItemMessage,
   sectionItemKeys,
+  sectionMates,
   type ErrorsItem,
   type FocusRequest,
 } from '@/lib/quotes/grid'
@@ -40,6 +43,7 @@ import {
 } from '@dnd-kit/sortable'
 import { Plus } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import { RowItem } from './item-row'
 import { HeaderSection } from './item-section-header'
@@ -52,6 +56,17 @@ import {
 } from './items-grid.constants'
 export type { OnChangeDraftSection } from './items-grid.constants'
 
+/**
+ * Saca el foco del aviso (sonner) si está ahí, por ejemplo en su botón «Deshacer». Cuando el foco sale del aviso,
+ * sonner lo devuelve al elemento que lo tenía antes de entrar (la fila vecina): si se lo deja salir solo al enfocar la
+ * fila restaurada, sonner se lo quita. Saliendo primero, esa devolución ya ocurrió y la fila restaurada se lo queda.
+ */
+function leaveToaster() {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.closest('[data-sonner-toaster]'))
+    active.blur()
+}
+
 export function CardItems({
   items,
   format,
@@ -60,6 +75,7 @@ export function CardItems({
   dispatch,
   onChangeDraftSection,
   editPrices = true,
+  editable = true,
 }: {
   items: ItemEditor[]
   format: Format
@@ -75,6 +91,8 @@ export function CardItems({
   onChangeDraftSection: OnChangeDraftSection
   /** Las plantillas guardan descripciones, cantidades y unidades; los precios se definen al cotizar. */
   editPrices?: boolean
+  /** false en una cotización aprobada, rechazada o importada: la grilla es de solo lectura. */
+  editable?: boolean
 }) {
   const [sectionRemoval, setSectionRemoval] = useState<{
     section: string
@@ -84,6 +102,9 @@ export function CardItems({
   const inSheet = useSheetForm()
   const focusTarget = useRef<FocusRequest | 'agregar' | null>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  // Para «Deshacer»: el orden de las filas con las borradas en su lugar, y los avisos abiertos.
+  const removedOrder = useRef<string[]>([])
+  const undoToasts = useRef(new Set<string | number>())
   const sensors = useSensors(
     // 4 px de movimiento antes de arrastrar: un clic en el agarre abre el menú.
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -94,6 +115,33 @@ export function CardItems({
   )
   const rows = rowsGrid(items)
   const { total, withoutPrice } = totalGeneral(items)
+
+  // Sin la grilla (se guardó y se navegó, o se salió sin guardar), «Deshacer» ya no tiene dónde devolver la fila: los
+  // avisos se cierran en vez de quedar 10 s con un botón que no hace nada.
+  useEffect(() => {
+    const toasts = undoToasts.current
+    return () => {
+      for (const id of toasts) toast.dismiss(id)
+      toasts.clear()
+    }
+  }, [])
+
+  // Lo mismo si la grilla pasa a ser otra: la cotización se aprobó o se rechazó (solo lectura), o se reemplazaron todas
+  // las filas («Recargar», «Basar en la última», otra plantilla: ninguna clave de antes sigue). Ahí «Deshacer» metería
+  // una fila vieja en una versión que no la tenía, o la duplicaría si la versión nueva ya la trae con otra clave.
+  const previousKeys = useRef(items.map((item) => item.clave))
+  useEffect(() => {
+    const before = previousKeys.current
+    const now = new Set(items.map((item) => item.clave))
+    previousKeys.current = [...now]
+    const replaced =
+      before.length > 0 && now.size > 0 && !before.some((key) => now.has(key))
+    if (!editable || replaced) {
+      for (const id of undoToasts.current) toast.dismiss(id)
+      undoToasts.current.clear()
+      removedOrder.current = []
+    }
+  }, [items, editable])
 
   // Después de agregar, duplicar o borrar, el foco va a la fila que corresponde (las claves las pone el reducer).
   useEffect(() => {
@@ -146,10 +194,39 @@ export function CardItems({
     dispatch({ tipo: 'duplicarItem', clave: item.clave })
   }
 
+  // Borrar un ítem no pide confirmación (las secciones sí): el aviso ofrece «Deshacer», que vuelve a poner la fila con
+  // sus datos en su lugar (detrás de la que tenía arriba, aunque se hayan borrado o movido otras) y la enfoca.
   function remove(item: ItemEditor) {
+    const index = items.findIndex((row) => row.clave === item.clave)
+    if (index < 0) return
+    removedOrder.current = orderWithRemoved(
+      removedOrder.current,
+      items.map((row) => row.clave),
+    )
+    const mates = sectionMates(items, item.clave)
     const neighbor = neighborOnRemove(items, item.clave)
     focusTarget.current = neighbor ? { type: 'item', key: neighbor } : 'agregar'
     dispatch({ tipo: 'quitarItem', clave: item.clave })
+    const id = toast(removedItemMessage(item.descripcion), {
+      action: {
+        label: 'Deshacer',
+        onClick: () => restore(item, index, mates),
+      },
+      duration: 10_000,
+    })
+    undoToasts.current.add(id)
+  }
+
+  function restore(item: ItemEditor, index: number, mates: string[]) {
+    leaveToaster()
+    focusTarget.current = { type: 'item', key: item.clave }
+    dispatch({
+      tipo: 'restoreItem',
+      item,
+      index,
+      order: removedOrder.current,
+      sectionMates: mates,
+    })
   }
 
   function cancelSectionRemoval() {
@@ -220,8 +297,13 @@ export function CardItems({
           className="mb-3"
         />
       ) : null}
+      {/* isolate: los controles de cada fila (relative z-10) no salen de la grilla ni se pintan sobre la barra de
+          migas fija de arriba al hacer scroll. */}
       <div
-        className={cn('overflow-hidden rounded-lg border', !inSheet && '-mx-1')}
+        className={cn(
+          'isolate overflow-hidden rounded-lg border',
+          !inSheet && '-mx-1',
+        )}
       >
         {items.length === 0 ? (
           <p className="px-4 py-6 text-[15px] text-muted-foreground">

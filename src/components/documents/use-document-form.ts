@@ -41,6 +41,8 @@ import {
   replacementRequiresReason,
 } from './payment-order-proposal-model'
 import { paymentAllocationBudgetErrors } from './document-finance-model'
+import { typeChangeFinance } from './document-type-change'
+import { documentLostWork } from './document-lost-work'
 
 export type InstrumentStatusError = { message: string } | { settledOn: string }
 
@@ -130,12 +132,6 @@ export function useDocumentForm(props: DocumentFormProps) {
   const [initialForm] = useState(() =>
     JSON.stringify({ values, deliveryNotes, selectedBudgetIds }),
   )
-  const dirty =
-    finance.dirty ||
-    newFiles.length > 0 ||
-    remove.length > 0 ||
-    uploading ||
-    JSON.stringify({ values, deliveryNotes, selectedBudgetIds }) !== initialForm
   const unlinkedInvoice =
     document?.tipo === 'factura' &&
     values.tipo === 'factura' &&
@@ -171,6 +167,14 @@ export function useDocumentForm(props: DocumentFormProps) {
   )
     ? requestedInvoiceId
     : ''
+  // La factura elegida para un remito sin facturar (arranca vacía) también se graba al guardar: cuenta como cambio.
+  const dirty =
+    finance.dirty ||
+    newFiles.length > 0 ||
+    remove.length > 0 ||
+    uploading ||
+    selectedInvoiceId !== '' ||
+    JSON.stringify({ values, deliveryNotes, selectedBudgetIds }) !== initialForm
   const invoiceBudget =
     values.tipo === 'factura' &&
     values.tipo_comprobante !== 'NC' &&
@@ -527,6 +531,13 @@ export function useDocumentForm(props: DocumentFormProps) {
           values.tipo === 'factura' &&
           (document?.tipo !== 'factura' ||
             !sameIds(savedDeliveryNotes, originalDeliveryNotes))
+        // Una factura u orden de pago guardada que pasa a otro tipo: la base pide la versión leída y el motivo.
+        const typeChangeFinanceInput = typeChangeFinance(
+          document?.tipo,
+          values.tipo,
+          finance.version,
+          finance.reason,
+        )
         const result = await saveDocument({
           id: document?.id,
           clientId,
@@ -551,7 +562,9 @@ export function useDocumentForm(props: DocumentFormProps) {
                   ? { paymentCondition: finance.condition }
                   : {}),
               }
-            : { aplicaciones: [] }),
+            : typeChangeFinanceInput
+              ? { finance: typeChangeFinanceInput }
+              : { aplicaciones: [] }),
           cotizacion: quote,
         })
         if (!result.ok) {
@@ -623,6 +636,18 @@ export function useDocumentForm(props: DocumentFormProps) {
     statusPending,
     statusErrors,
     changeStatus,
+    /** Cambios o archivos sin guardar: el estado de un medio no se cambia hasta guardarlos. */
+    dirty,
+    /** Qué se pierde al salir sin guardar, para «¿Salir sin guardar?». */
+    lostWork: documentLostWork({
+      type: values.tipo,
+      savedType: document?.tipo,
+      saved: Boolean(document),
+      newInstruments: finance.snapshot.paymentInstruments.filter(
+        (instrument) => !finance.persistedInstruments.has(instrument.id),
+      ).length,
+      newFiles: newFiles.length,
+    }),
   }
 }
 

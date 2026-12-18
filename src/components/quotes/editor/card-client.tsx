@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/form/card'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { nextUpdateOfCopy } from '@/lib/quotes/editor/next-update'
 import type { CatalogsEditor, StatusEditor } from '@/lib/quotes/editor/types'
 import {
   ID_FIELD,
@@ -48,7 +49,14 @@ export function CardClient({
       if (request !== latestRequest.current) return
       if (r.ok) {
         onChangeCatalogs(r.datos.catalogs)
-        dispatch({ tipo: 'reemplazar', estado: r.datos.estado })
+        // La copia lleva la fecha de hoy: un mes de próxima actualización vencido no se arrastra (decisión 7).
+        dispatch({
+          tipo: 'reemplazar',
+          estado: nextUpdateOfCopy(
+            r.datos.estado,
+            r.datos.catalogs.empresa.proxima_actualizacion,
+          ),
+        })
         setConfirmBase(false)
         toast.success(
           'Se copió la última cotización sin crear una renegociación',

@@ -2,13 +2,11 @@ import { Card } from '@/components/form/card'
 import { Field } from '@/components/form/field'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { DOCUMENT_TYPES } from '@/lib/documents/schemas'
 import type { OptionBudget } from '@/lib/documents/screens'
-import { FileText } from 'lucide-react'
 
 import { DOCUMENT_TYPE_HELP } from './document-form-model'
 import type { DocumentFormProps } from './document-form.types'
+import { DocumentTypeChips, SavedDocumentType } from './document-type-field'
 import type { DocumentFormState } from './use-document-form'
 
 export function DocumentBudgetTypeSection({
@@ -20,20 +18,49 @@ export function DocumentBudgetTypeSection({
   values,
   changeField,
   visibleOptions,
+  context,
+  finance,
+  deliveryNotes,
 }: Pick<DocumentFormProps, 'document'> & {
   quote: DocumentFormProps['quote']
   visibleOptions: OptionBudget[]
 } & Pick<
     DocumentFormState,
-    'errors' | 'selectedBudgetIds' | 'chooseBudget' | 'values' | 'changeField'
+    | 'errors'
+    | 'selectedBudgetIds'
+    | 'chooseBudget'
+    | 'values'
+    | 'changeField'
+    | 'context'
+    | 'finance'
+    | 'deliveryNotes'
   >) {
+  // Guardado, el tipo es un dato: cambiarlo pide confirmación (DOC-4). El presupuesto se edita más abajo.
+  if (document)
+    return (
+      <Card
+        titulo="Tipo de documento"
+        descripcion="Define qué datos lleva el documento."
+      >
+        <SavedDocumentType
+          document={document}
+          values={values}
+          changeField={changeField}
+          context={context}
+          finance={finance}
+          deliveryNotes={deliveryNotes}
+          selectedBudgetIds={selectedBudgetIds}
+          error={errors['datos.tipo']}
+        />
+      </Card>
+    )
   return (
     <Card
       titulo="Presupuesto y tipo"
       descripcion="Seleccioná el presupuesto y el tipo de documento que vas a registrar."
     >
       <div className="flex flex-col gap-4">
-        {!document && !quote ? (
+        {!quote ? (
           <div className="flex flex-col gap-3">
             <Field id="presupuesto" label="Presupuesto" error={errors.budgets}>
               <NativeSelect
@@ -69,29 +96,14 @@ export function DocumentBudgetTypeSection({
           error={errors['datos.tipo']}
           help={values.tipo ? undefined : DOCUMENT_TYPE_HELP}
         >
-          <ToggleGroup
+          <DocumentTypeChips
             id="tipo-documento"
-            type="single"
             value={values.tipo}
-            onValueChange={(value) => {
-              if (value) changeField('tipo', value)
-            }}
-            variant="outline"
-            className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4"
+            onValueChange={(type) => changeField('tipo', type)}
+            className="grid-cols-2 sm:grid-cols-4"
             disabled={Boolean(quote)}
-            aria-label="Tipo de documento"
-          >
-            {Object.entries(DOCUMENT_TYPES).map(([value, label]) => (
-              <ToggleGroupItem
-                key={value}
-                value={value}
-                className="h-17 flex-col gap-1 text-xs"
-              >
-                <FileText aria-hidden />
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+            label="Tipo de documento"
+          />
         </Field>
       </div>
     </Card>

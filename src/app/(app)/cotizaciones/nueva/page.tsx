@@ -34,6 +34,7 @@ export default async function NewQuotePage({
       null,
     firmanteId: defaultSigner(catalogs.firmantes, lastSigner),
     today,
+    companyNextUpdate: catalogs.empresa.proxima_actualizacion,
   })
   if (params.cliente && isUuid(params.cliente)) {
     const { data, error } = await supabase

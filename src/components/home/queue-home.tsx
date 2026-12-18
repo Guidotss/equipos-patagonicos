@@ -21,6 +21,7 @@ import {
   emptyQueueText,
   homeHref,
   isDismissibleQueue,
+  nextUpdateStatus,
   pendingAction,
   pendingHref,
   pendingLabel,
@@ -29,6 +30,7 @@ import {
   vencimientoPending,
   type QueueHome,
 } from '@/lib/home/model'
+import { cn } from '@/lib/utils'
 
 function DetailPending({
   fila: row,
@@ -103,10 +105,15 @@ function DetailPending({
     )
   }
   if (cola === 'actualizacion' && row.fecha_referencia) {
+    const status = nextUpdateStatus(row.fecha_referencia, row.dias)
     return (
-      <p className="text-xs text-muted-foreground">
-        {(row.dias ?? 0) > 0 ? 'Actualización vencida' : 'Actualizar'} ·{' '}
-        {formatShortDate(row.fecha_referencia)}
+      <p
+        className={cn(
+          'text-xs',
+          status.overdue ? 'text-amber-700' : 'text-muted-foreground',
+        )}
+      >
+        {status.texto}
       </p>
     )
   }

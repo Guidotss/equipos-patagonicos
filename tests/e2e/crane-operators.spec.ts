@@ -656,7 +656,15 @@ test('cambiar de grúa descarta los adjuntos del formulario anterior y el histor
   await page.getByRole('link', { name: crane.name, exact: true }).click()
   await fillWork(page, 'R-OTRA-GRUA')
   await attach(page)
+  // Con el trabajo y la foto ya subida, Cancelar pregunta antes de descartarlos.
+  const leave = page.getByRole('dialog', { name: '¿Salir sin guardar?' })
   await page.getByRole('link', { name: 'Cancelar', exact: true }).click()
+  await expect(leave).toContainText(
+    'Si salís ahora, perdés el remito a medio cargar.',
+  )
+  await leave
+    .getByRole('button', { name: 'Salir sin guardar', exact: true })
+    .click()
   await page.getByRole('link', { name: replacement.name, exact: true }).click()
   await expect(page).toHaveURL(
     new RegExp(`/operator/new\\?equipment=${replacement.id}$`),
@@ -688,6 +696,9 @@ test('cambiar de grúa descarta los adjuntos del formulario anterior y el histor
       page.getByText('Listo para guardar', { exact: true }),
     ).toBeVisible()
     await page.getByRole('link', { name: 'Cancelar', exact: true }).click()
+    await leave
+      .getByRole('button', { name: 'Salir sin guardar', exact: true })
+      .click()
     await expect(page).toHaveURL(/\/operator$/)
     await page.reload()
     const cranes = page.getByRole('region', { name: 'Grúas disponibles' })

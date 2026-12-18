@@ -1,7 +1,7 @@
 import { parsePrice } from '@/lib/format/amounts'
 import { isDate, todayArgentina } from '@/lib/format/dates'
 import { buildDocument, type SourceDocument } from '../document'
-import { nextUpdateInText } from './next-update'
+import { missingNextUpdate, nextUpdateInText } from './next-update'
 import type { CatalogsEditor, PendingList, StatusEditor } from './types'
 
 /**
@@ -77,12 +77,33 @@ export function sourceFromEditor(
   }
 }
 
-/** Lo que falta para poder enviar o aprobar, calculado con el mismo buildDocument que dibuja el PDF. */
+/**
+ * Lo que falta para poder enviar o aprobar, calculado con el mismo buildDocument que dibuja el PDF. Si el texto usa la
+ * próxima actualización, cuenta como faltante mientras no haya un mes válido elegido (decisión 7, 17/12/2026): el
+ * texto de la empresa o el que trajo la fila no alcanzan, porque sin el mes el presupuesto no entra en la cola de
+ * Inicio. Para eso se arma el documento sin esos textos de respaldo.
+ */
 export function pendingListEditor(
   state: StatusEditor,
   catalogs: CatalogsEditor,
 ): PendingList {
-  const document = buildDocument(sourceFromEditor(state, catalogs, null))
+  const withoutMonth = missingNextUpdate(state)
+  const document = buildDocument(
+    withoutMonth
+      ? sourceFromEditor(
+          {
+            ...state,
+            proximaActualizacion: '',
+            datos: { ...state.datos, proxima_actualizacion: '' },
+          },
+          {
+            ...catalogs,
+            empresa: { ...catalogs.empresa, proxima_actualizacion: '' },
+          },
+          null,
+        )
+      : sourceFromEditor(state, catalogs, null),
+  )
   return {
     // Sin guardar todavía no hay número: se asigna al guardar, no es algo que el usuario tenga que completar.
     variables: document.faltantes.filter(

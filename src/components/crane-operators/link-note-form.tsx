@@ -13,6 +13,7 @@ import {
   linkDeliveryNote,
   readLinkableBudgets,
 } from '@/app/(app)/delivery-notes/actions'
+import { useUnsavedChanges } from '@/components/app-shell/use-unsaved-changes'
 import { Field } from '@/components/form/field'
 import { SectionForm, SheetForm } from '@/components/form/structure-form'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -39,6 +40,9 @@ export function LinkNoteForm({
   const errorRef = useRef<HTMLDivElement>(null)
   const selectRef = useRef<HTMLSelectElement>(null)
   const saving = useRef(false)
+  useUnsavedChanges(budgetId !== '', {
+    what: 'el presupuesto elegido para el remito',
+  })
 
   useEffect(() => {
     if (message) (invalid ? selectRef.current : errorRef.current)?.focus()

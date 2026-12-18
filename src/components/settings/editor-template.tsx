@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation'
 import { useLayoutEffect, useReducer, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import {
   deleteTemplate,
@@ -12,6 +11,7 @@ import { Content } from '@/components/app-shell/header'
 import { CardSubject } from '@/components/quotes/editor/card-subject'
 import { CardItems } from '@/components/quotes/editor/card-items'
 import { CardTexts } from '@/components/quotes/editor/card-texts'
+import { useSectionDrafts } from '@/components/quotes/editor/use-section-drafts'
 import { Field } from '@/components/form/field'
 import { InlineConfirmation } from '@/components/form/confirmation-inline'
 import {
@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { reduceEditor } from '@/lib/quotes/editor/reducer'
+import { hasChanges } from '@/lib/quotes/editor/validation'
 import type { StatusEditor, TemplateEditor } from '@/lib/quotes/editor/types'
 
 const LIST_CLASS = '/configuracion/plantillas'
@@ -45,7 +46,9 @@ export function EditorTemplate({
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const drafts = useRef(new Map<string, () => void>())
+  // Un nombre de sección a medio escribir también es un cambio sin guardar, como en el editor de cotización.
+  const { hasDraftSection, onChangeDraftSection, applySectionDrafts } =
+    useSectionDrafts()
   const current = useRef(state)
   const inProgress = useRef(false)
 
@@ -53,17 +56,10 @@ export function EditorTemplate({
     current.current = state
   }, [state])
 
-  function registerDraft(key: string, apply: (() => void) | null) {
-    if (apply) drafts.current.set(key, apply)
-    else drafts.current.delete(key)
-  }
-
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (inProgress.current) return
-    flushSync(() => {
-      for (const apply of drafts.current.values()) apply()
-    })
+    applySectionDrafts()
     inProgress.current = true
     setBusy(true)
     setMessage('')
@@ -203,7 +199,7 @@ export function EditorTemplate({
               editPrices={false}
               errors={{}}
               dispatch={dispatch}
-              onChangeDraftSection={registerDraft}
+              onChangeDraftSection={onChangeDraftSection}
             />
             <CardTexts
               blocks={state.bloques}
@@ -216,6 +212,12 @@ export function EditorTemplate({
             back={LIST_CLASS}
             textButton="Guardar plantilla"
             pendiente={busy}
+            changes={
+              name !== initialName ||
+              hasDraftSection ||
+              hasChanges(initial, state)
+            }
+            lost="los cambios de la plantilla"
           />
         </fieldset>
       </form>

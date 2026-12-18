@@ -8,7 +8,9 @@ import { iniciarSession } from './helpers'
 const marker = `resumen-financiero-${crypto.randomUUID()}`
 let clientId: string
 let budgetIds: string[]
+let budgetNumbers: number[]
 let paymentId: string
+let sharedInvoiceId: string
 const paths: string[] = []
 
 const client = () =>
@@ -29,15 +31,18 @@ test.beforeAll(async () => {
         )
       ).rows[0].id,
   )
-  budgetIds = await withBase(async (db) =>
-    (
-      await db.query<{ id: string }>(
-        `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
-    select $1, 'directa', 'jornada', $2 || n, $2, 'aprobada', current_date, 'en_curso' from generate_series(1,5) n returning id`,
-        [clientId, marker],
-      )
-    ).rows.map((row) => row.id),
+  const budgets = await withBase(
+    async (db) =>
+      (
+        await db.query<{ id: string; numero: number }>(
+          `insert into public.cotizaciones (cliente_id, origen, formato, asunto, notas, estado, fecha_aprobacion, presupuesto_estado)
+    select $1, 'directa', 'jornada', $2 || n, $2, 'aprobada', current_date, 'en_curso' from generate_series(1,7) n returning id, numero`,
+          [clientId, marker],
+        )
+      ).rows,
   )
+  budgetIds = budgets.map((row) => row.id)
+  budgetNumbers = budgets.map((row) => row.numero)
   const supabase = client()
   const login = await supabase.auth.signInWithPassword({
     email: E2E_EMAIL,
@@ -47,7 +52,7 @@ test.beforeAll(async () => {
   async function register(
     type: 'factura' | 'orden_pago',
     amount: string,
-    budget: string,
+    budget: string | string[],
     finance: object,
     number: string,
   ) {
@@ -68,7 +73,7 @@ test.beforeAll(async () => {
         tipo_comprobante: type === 'factura' ? 'FA' : null,
         finance,
       },
-      p_presupuestos: [budget],
+      p_presupuestos: Array.isArray(budget) ? budget : [budget],
       p_archivos: [{ path, nombre_original: `${number}.pdf` }],
     })
     if (result.error) throw result.error
@@ -209,6 +214,62 @@ test.beforeAll(async () => {
       paymentAllocations: [],
     },
     'OP-SIN-APLICAR',
+  )
+  // Una factura repartida entre dos trabajos, como la FA 0001-00000102 del ejemplo local: 600 a uno y 300 al otro.
+  sharedInvoiceId = await register(
+    'factura',
+    '900',
+    [budgetIds[5], budgetIds[6]],
+    {
+      invoiceAllocations: [budgetIds[5], budgetIds[6]].map((id, index) => ({
+        budgetId: id,
+        equipmentId: null,
+        equipmentStatus: 'unknown',
+        amount: ['600', '300'][index],
+        historicalSettledAmount: '0',
+      })),
+    },
+    'FA-COMP',
+  )
+  const sharedAdvance = crypto.randomUUID()
+  await register(
+    'orden_pago',
+    '150',
+    budgetIds[5],
+    {
+      paymentInstruments: [
+        instrument(sharedAdvance, 'cash', 'confirmed', '150'),
+      ],
+      paymentAllocations: [
+        {
+          instrumentId: sharedAdvance,
+          budgetId: budgetIds[5],
+          invoiceId: null,
+          amount: '150',
+        },
+      ],
+    },
+    'OP-ANTICIPO',
+  )
+  const sharedPayment = crypto.randomUUID()
+  await register(
+    'orden_pago',
+    '100',
+    budgetIds[6],
+    {
+      paymentInstruments: [
+        instrument(sharedPayment, 'cash', 'confirmed', '100'),
+      ],
+      paymentAllocations: [
+        {
+          instrumentId: sharedPayment,
+          budgetId: budgetIds[6],
+          invoiceId: sharedInvoiceId,
+          amount: '100',
+        },
+      ],
+    },
+    'OP-COMP',
   )
 })
 
@@ -459,4 +520,87 @@ test('resumen exacto y anulación y restauración con motivo', async ({
       .getByText('Saldo pendiente de distribución', { exact: true })
       .filter({ visible: true }),
   ).toHaveCount(1)
+})
+
+test('factura compartida: cada trabajo ve su parte y la cuenta cierra con el saldo', async ({
+  page,
+}, testInfo) => {
+  await iniciarSession(page)
+  await page.setViewportSize({ width: 1200, height: 805 })
+  await page.goto(`/presupuestos/${budgetIds[5]}`)
+  await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 450,00')
+  const invoice = page.locator(`[data-documento="${sharedInvoiceId}"]`)
+  // Primero la parte de este trabajo; el total y el saldo de la factura completa, como dato secundario.
+  await expect(invoice).toContainText('Este trabajo $ 600,00 · Saldo $ 600,00')
+  await expect(invoice).toContainText(
+    'Total de la factura $ 900,00 · Saldo de la factura $ 800,00',
+  )
+  await expect(invoice).toContainText(`Compartida con N° ${budgetNumbers[6]}`)
+  await expect(invoice.getByText('Por cobrar', { exact: true })).toBeVisible()
+  await expect(
+    invoice.getByRole('link', { name: 'Registrar pago', exact: true }),
+  ).toBeVisible()
+  // Los pagos sin factura explican por qué la factura no da el saldo a cobrar.
+  await expect(page.getByTestId('conciliacion-facturas')).toHaveText(
+    'Saldos de facturas $ 600,00 − pagos sin factura $ 150,00 = saldo a cobrar $ 450,00',
+  )
+  await page.screenshot({
+    path: testInfo.outputPath('factura-compartida-desktop.png'),
+    fullPage: true,
+    animations: 'disabled',
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true)
+  await page.screenshot({
+    path: testInfo.outputPath('factura-compartida-mobile.png'),
+    fullPage: true,
+    animations: 'disabled',
+  })
+  // En el celular, el enlace al otro trabajo se toca en 44 px de alto aunque el texto de la pastilla sea chico.
+  const sharedLink = invoice.getByRole('link', {
+    name: `N° ${budgetNumbers[6]}`,
+    exact: true,
+  })
+  const target = await sharedLink.evaluate((link) => {
+    link.scrollIntoView({ block: 'center' })
+    const box = link.getBoundingClientRect()
+    const x = box.left + box.width / 2
+    return [box.top - 10, box.bottom + 10].map((y) =>
+      link.contains(document.elementFromPoint(x, y)),
+    )
+  })
+  expect(target).toEqual([true, true])
+  await page.setViewportSize({ width: 1200, height: 805 })
+  await invoice
+    .getByRole('link', { name: `N° ${budgetNumbers[6]}`, exact: true })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/presupuestos/${budgetIds[6]}$`))
+  await expect(page.getByTestId('saldo-presupuesto')).toHaveText('$ 200,00')
+  const otherInvoice = page.locator(`[data-documento="${sharedInvoiceId}"]`)
+  await expect(otherInvoice).toContainText(
+    'Este trabajo $ 300,00 · Saldo $ 200,00',
+  )
+  await expect(otherInvoice).toContainText(
+    `Compartida con N° ${budgetNumbers[5]}`,
+  )
+  await expect(otherInvoice.getByText('Parcial', { exact: true })).toBeVisible()
+  // Sin pagos sin factura, el saldo de la factura ya es el saldo a cobrar: no hace falta la cuenta.
+  await expect(page.getByTestId('conciliacion-facturas')).toHaveCount(0)
+  // «Registrar pago» precarga el saldo de la parte de este trabajo ($ 200,00), no el de toda la factura ($ 800,00), y
+  // avisa que la factura es compartida.
+  await otherInvoice
+    .getByRole('link', { name: 'Registrar pago', exact: true })
+    .click()
+  await expect(
+    page.getByLabel('Monto de la orden de pago', { exact: true }),
+  ).toHaveValue('200,00')
+  await expect(
+    page.getByText(
+      `Esta factura es compartida con N° ${budgetNumbers[5]}: el monto precargado es el saldo de la parte de este trabajo.`,
+    ),
+  ).toBeVisible()
 })

@@ -124,6 +124,26 @@ describe('entrada de documentos desde el navegador', () => {
         }).success,
       ).toBe(false)
   })
+  it('al pasar a otro tipo una factura guardada admite solo la versión leída y el motivo', () => {
+    const edited = { ...entrada(), id: crypto.randomUUID(), archivos: [] }
+    const finance = { expectedVersion: 2, correctionReason: 'Era un remito' }
+    expect(schemaSaveDocument.safeParse({ ...edited, finance }).success).toBe(
+      true,
+    )
+    const issues = (input: object) =>
+      schemaSaveDocument.safeParse(input).error?.issues
+    // Al crear un remito no hay nada financiero que mandar.
+    expect(issues({ ...entrada(), finance })).toContainEqual(
+      expect.objectContaining({ path: ['finance'] }),
+    )
+    // Un remito no lleva distribución ni medios de pago.
+    expect(
+      issues({ ...edited, finance: { ...finance, invoiceAllocations: [] } }),
+    ).toContainEqual(expect.objectContaining({ path: ['finance'] }))
+    expect(
+      issues({ ...edited, finance: { ...finance, paymentInstruments: [] } }),
+    ).toContainEqual(expect.objectContaining({ path: ['finance'] }))
+  })
   it('solo admite aprobación con una OC del presupuesto correspondiente', () => {
     const quote = { id: budget, version: '2026-10-28T12:00:00.000Z' }
     expect(
