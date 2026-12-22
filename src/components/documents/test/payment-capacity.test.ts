@@ -78,7 +78,7 @@ describe('capacidad de factura al editar una OP', () => {
     expect(capacity('invoice', second)).toBe(BigInt(4001))
   })
 
-  it('respeta reservas ajenas, cancelación histórica y el límite global entre trabajos', () => {
+  it('respeta reservas ajenas y el límite global entre trabajos; el cobro histórico no ocupa lugar', () => {
     const other = {
       ...instrument,
       id: 'other',
@@ -121,7 +121,8 @@ describe('capacidad de factura al editar una OP', () => {
       ...finance,
       paymentAllocations: [],
     })
-    expect(capacity('invoice', row)).toBe(BigInt(5001))
+    // 100,01 de la parte del trabajo menos 30,00 reservados por otra orden: los 20,00 históricos se reemplazan.
+    expect(capacity('invoice', row)).toBe(BigInt(7001))
     expect(capacity('invoice', { ...row, budgetId: 'other-work' })).toBe(
       BigInt(10000),
     )
@@ -163,6 +164,7 @@ describe('saldo de cada factura en «Destino del cobro»', () => {
         applied: BigInt(10001),
         pending: BigInt(0),
         remaining: BigInt(0),
+        historical: BigInt(0),
       },
     ])
   })
@@ -186,6 +188,84 @@ describe('saldo de cada factura en «Destino del cobro»', () => {
     })
     // Sin otras órdenes por acreditar, el saldo de la ficha y de Inicio es lo que queda más lo que está por acreditar.
     expect(balance.remaining + balance.pending).toBe(BigInt(4001))
+  })
+
+  it('el cobro histórico no resta del disponible: muestra cuánto reemplaza esta orden, sin lo que ya reemplazaron otras', () => {
+    const own = {
+      ...finance,
+      paymentAllocations: [{ ...allocation, amount: '70.01' }],
+    }
+    const historicalContext = {
+      ...context,
+      // La vista ya descuenta lo que aplican esta orden (70,01) y la otra (30,00); la parte histórica no ocupa lugar.
+      facturas: [{ id: 'invoice', exact_available: '0.00' }],
+      documentos: [
+        ...context.documentos,
+        { id: 'other-op', tipo: 'orden_pago', deleted_at: null },
+      ],
+      financeByDocument: {
+        ...context.financeByDocument,
+        op: own,
+        invoice: {
+          invoiceAllocations: [
+            {
+              budgetId: 'work',
+              amount: '100.01',
+              historicalSettledAmount: '100.01',
+            },
+          ],
+        },
+        // Otra orden ya aplicó 30,00 a la misma factura y trabajo: de lo histórico quedan 70,01 por reemplazar.
+        'other-op': {
+          paymentInstruments: [{ ...instrument, id: 'other' }],
+          paymentAllocations: [
+            { ...allocation, instrumentId: 'other', amount: '30.00' },
+          ],
+        },
+      },
+    } as unknown as DocumentContext
+    const ledger = paymentInvoiceLedger(
+      historicalContext,
+      new Set(['own']),
+      own,
+    )
+    expect(ledger.historical('invoice', 'work')).toBe(BigInt(7001))
+    expect(ledger.balances()).toEqual([
+      {
+        invoiceId: 'invoice',
+        budgetId: 'work',
+        available: BigInt(7001),
+        applied: BigInt(7001),
+        pending: BigInt(0),
+        remaining: BigInt(0),
+        historical: BigInt(7001),
+      },
+    ])
+    // Un rechazo en la otra orden devuelve su parte: el cobro histórico vuelve a contar entero.
+    const rejected = paymentInvoiceLedger(
+      {
+        ...historicalContext,
+        financeByDocument: {
+          ...historicalContext.financeByDocument,
+          'other-op': {
+            paymentInstruments: [
+              {
+                ...instrument,
+                id: 'other',
+                kind: 'check',
+                status: 'rejected',
+              },
+            ],
+            paymentAllocations: [
+              { ...allocation, instrumentId: 'other', amount: '30.00' },
+            ],
+          },
+        },
+      } as unknown as DocumentContext,
+      new Set(['own']),
+      own,
+    )
+    expect(rejected.historical('invoice', 'work')).toBe(BigInt(10001))
   })
 
   it('avisa cuánto se pasan los destinos', () => {

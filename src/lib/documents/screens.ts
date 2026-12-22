@@ -176,6 +176,8 @@ export type DocumentContext = {
   documentos: Document[]
   facturas: Invoice[]
   invoiceBudgetIds: Record<string, string[]>
+  /** Trabajos vinculados a cada orden de pago: los mismos que muestra su formulario. */
+  paymentOrderBudgetIds: Record<string, string[]>
   financeByDocument: FinanceByDocument
   equipos: { id: string; nombre: string; activo?: boolean }[]
 }

@@ -4,6 +4,10 @@ import {
   parseDecimalCents,
   sumCents,
 } from '@/lib/finance/amounts'
+import {
+  effectiveHistorical,
+  historicalShares,
+} from '@/lib/finance/historical-shares'
 
 const ZERO = BigInt(0)
 const cents = (value: string) => parseDecimalCents(value) ?? ZERO
@@ -19,7 +23,10 @@ const COUNTING_STATUSES = new Set([...SETTLING_STATUSES, 'pending'])
 export type InvoiceShare = {
   /** Lo que la factura distribuyó a este trabajo. */
   amount: string
-  /** Saldo atribuido: la parte del trabajo menos su cobro anterior al sistema y los pagos con destino a esta factura y este trabajo. */
+  /**
+   * Saldo atribuido: la parte del trabajo menos su cobro anterior al sistema y los pagos con destino a esta factura y
+   * este trabajo. Del cobro histórico cuenta solo lo que ninguna OP reemplazó: lo aplicado con OP no se suma.
+   */
   balance: string
   /**
    * La factura tiene pagos sin trabajo (cobros heredados de «Trabajo desconocido») que la cancelan o la reservan: no
@@ -39,8 +46,9 @@ export type InvoiceShare = {
 
 /**
  * La parte de cada factura vigente (no NC) que corresponde a un trabajo, con la misma cuenta que «Saldo a cobrar» en
- * v_presupuestos: lo distribuido al trabajo menos el cobro histórico atribuido y los pagos reconocidos con destino a
- * (trabajo, factura). Así, la suma de los saldos atribuidos menos los pagos sin factura da el saldo del trabajo.
+ * v_presupuestos: lo distribuido al trabajo menos el cobro histórico que ninguna OP reemplazó y los pagos reconocidos
+ * con destino a (trabajo, factura). Así, la suma de los saldos atribuidos menos los pagos sin factura da el saldo del
+ * trabajo.
  * Un pago heredado sin trabajo que cancela o reserva la factura deja la parte «por determinar» (`indeterminate`).
  * Necesita el contexto completo del cliente: un pago puede venir de una orden de pago de otro presupuesto.
  */
@@ -86,6 +94,7 @@ export function invoiceSharesForBudget(
   const numbers = new Map(
     context.budgets.map((budget) => [budget.id, budget.numero]),
   )
+  const history = historicalShares(context)
   const shares: Record<string, InvoiceShare> = {}
   for (const document of context.documentos) {
     if (
@@ -98,9 +107,7 @@ export function invoiceSharesForBudget(
       context.financeByDocument[document.id]?.invoiceAllocations ?? []
     const own = allocations.filter((row) => row.budgetId === budgetId)
     const amount = sumCents(own.map((row) => cents(row.amount)))
-    const historical = sumCents(
-      own.map((row) => cents(row.historicalSettledAmount)),
-    )
+    const historical = effectiveHistorical(history, document.id, budgetId)
     const settled = settledByInvoice.get(document.id) ?? ZERO
     const undistributed = sumCents(
       allocations

@@ -1634,3 +1634,330 @@ describe('autoridad monetaria y auditoría financiera', () => {
     }
   })
 })
+
+describe('motivo de corrección: darle destino a lo que no lo tenía no corrige nada', () => {
+  type Entry = NonNullable<FinanceInput['paymentInstruments']>[number]
+  type Destination = NonNullable<FinanceInput['paymentAllocations']>[number]
+  const REASON = /Indicá el motivo de la corrección del cobro o su destino/
+  const scheduled = (amount: string): Entry => ({
+    ...instrument('transfer', amount, 'pending'),
+    dueOn: '2030-01-15',
+  })
+  const sum = (entries: Entry[]) =>
+    entries.reduce((total, entry) => total + Number(entry.amount), 0).toFixed(2)
+
+  async function savedOrder(
+    entries: Entry[],
+    allocations: Destination[] = [],
+    budgets = [budgetId],
+  ) {
+    const result = await register(
+      'orden_pago',
+      sum(entries),
+      { paymentInstruments: entries, paymentAllocations: allocations },
+      budgets,
+    )
+    if (result.error) throw result.error
+    return result.data!
+  }
+
+  async function savedAllocations(opId: string) {
+    return sql<Destination & { id: string }>(
+      `select a.id, a.instrument_id as "instrumentId", a.budget_id as "budgetId", a.invoice_id as "invoiceId",
+        a.amount::text as amount
+      from public.payment_allocations a join public.payment_instruments i on i.id = a.instrument_id
+      where i.op_id = $1 order by a.amount desc, a.id`,
+      [opId],
+    )
+  }
+
+  async function lastReason(opId: string) {
+    const [event] = await sql<{ reason: string; after_version: string }>(
+      'select reason, after_version::text from public.financial_events where document_id = $1 order by after_version desc limit 1',
+      [opId],
+    )
+    return event
+  }
+
+  it.each([
+    {
+      name: 'cheque acreditado y cheques por acreditar',
+      entries: () => [
+        instrument('check', '300', 'cleared'),
+        instrument('check', '400'),
+        instrument('check', '300'),
+      ],
+    },
+    {
+      name: 'cheques por acreditar y retención confirmada',
+      entries: () => [
+        instrument('check', '350'),
+        instrument('check', '250'),
+        instrument('withholding', '400'),
+      ],
+    },
+    {
+      name: 'cheque por acreditar y retención confirmada',
+      entries: () => [
+        instrument('check', '900'),
+        instrument('withholding', '100'),
+      ],
+    },
+    {
+      name: 'cheque y transferencia programada por acreditar',
+      entries: () => [instrument('check', '500'), scheduled('500')],
+    },
+    {
+      name: 'transferencia y efectivo acreditados',
+      entries: () => [instrument('transfer', '700'), instrument('cash', '300')],
+    },
+  ])('el primer destino de $name se guarda sin motivo', async ({ entries }) => {
+    const invoiceId = await invoice('1000', {
+      invoiceAllocations: [billed('1000')],
+    })
+    const means = entries()
+    const opId = await savedOrder(means)
+    const result = await edit(opId, 'orden_pago', '1000.00', {
+      expectedVersion: 1,
+      correctionReason: '',
+      paymentInstruments: means,
+      paymentAllocations: means.map((entry) => ({
+        instrumentId: entry.id,
+        budgetId,
+        invoiceId,
+        amount: entry.amount,
+      })),
+    })
+    expect(result.error).toBeNull()
+    expect(await lastReason(opId)).toEqual({ reason: '', after_version: '2' })
+    const applied = await totals(invoiceId)
+    expect(
+      applied.money + applied.withholding + applied.legacy + applied.reserved,
+    ).toBe(1000)
+  })
+
+  it('agregar otra fila con lo que falta o subir un destino guardado se guarda sin motivo', async () => {
+    const invoiceId = await invoice('1000', {
+      invoiceAllocations: [billed('1000')],
+    })
+    const transfer = instrument('transfer', '100')
+    const opId = await savedOrder(
+      [transfer],
+      [{ instrumentId: transfer.id, budgetId, invoiceId: null, amount: '40' }],
+    )
+    const [advance] = await savedAllocations(opId)
+    // Otra fila con parte de lo que falta, a la factura.
+    expect(
+      (
+        await edit(opId, 'orden_pago', '100', {
+          expectedVersion: 1,
+          paymentInstruments: [transfer],
+          paymentAllocations: [
+            advance,
+            { instrumentId: transfer.id, budgetId, invoiceId, amount: '30' },
+          ],
+        })
+      ).error,
+    ).toBeNull()
+    const [, applied] = await savedAllocations(opId)
+    expect(applied).toMatchObject({ invoiceId, amount: '30.00' })
+    // Más importe en las mismas filas, sin cambiarles el trabajo ni la factura.
+    expect(
+      (
+        await edit(opId, 'orden_pago', '100', {
+          expectedVersion: 2,
+          paymentInstruments: [transfer],
+          paymentAllocations: [
+            { ...advance, amount: '50' },
+            { ...applied, amount: '50' },
+          ],
+        })
+      ).error,
+    ).toBeNull()
+    expect(await lastReason(opId)).toEqual({ reason: '', after_version: '3' })
+    expect(
+      (await savedAllocations(opId)).map((row) => [row.id, row.amount]),
+    ).toEqual(
+      [
+        [advance.id, '50.00'],
+        [applied.id, '50.00'],
+      ].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    )
+    expect(await totals(invoiceId)).toMatchObject({ money: 50 })
+  })
+
+  it.each([
+    { name: 'quitarlo', change: () => [] as Destination[] },
+    {
+      name: 'pasarlo a otro trabajo',
+      change: (row: Destination) => [{ ...row, budgetId: secondBudgetId }],
+    },
+    {
+      name: 'aplicarlo a una factura',
+      change: (row: Destination, invoiceId: string) => [{ ...row, invoiceId }],
+    },
+    {
+      name: 'pasarlo a otro medio',
+      change: (row: Destination, _invoiceId: string, cashId: string) => [
+        { ...row, instrumentId: cashId },
+      ],
+    },
+    {
+      name: 'achicarlo',
+      change: (row: Destination) => [{ ...row, amount: '50' }],
+    },
+    {
+      name: 'rehacerlo igual en otra fila',
+      change: (row: Destination) => [{ ...row, id: undefined }],
+    },
+  ])(
+    '$name: un destino guardado de un medio acreditado pide motivo',
+    async ({ change }) => {
+      const invoiceId = await invoice('1000', {
+        invoiceAllocations: [billed('1000')],
+      })
+      const transfer = instrument('transfer', '100')
+      const cash = instrument('cash', '100')
+      const opId = await savedOrder(
+        [transfer, cash],
+        [
+          {
+            instrumentId: transfer.id,
+            budgetId,
+            invoiceId: null,
+            amount: '60',
+          },
+        ],
+        [budgetId, secondBudgetId],
+      )
+      const [saved] = await savedAllocations(opId)
+      const save = (correctionReason?: string) =>
+        edit(opId, 'orden_pago', '200', {
+          expectedVersion: 1,
+          ...(correctionReason === undefined ? {} : { correctionReason }),
+          paymentInstruments: [transfer, cash],
+          paymentAllocations: change(saved, invoiceId, cash.id).map(
+            ({ id, ...row }) => (id ? { id, ...row } : row),
+          ),
+        })
+      expect((await save()).error?.message).toMatch(REASON)
+      expect((await save('  ')).error?.message).toMatch(REASON)
+      expect(await version(opId)).toBe('1')
+      expect((await save('Corrección del destino')).error).toBeNull()
+      expect(await lastReason(opId)).toEqual({
+        reason: 'Corrección del destino',
+        after_version: '2',
+      })
+    },
+  )
+
+  it('un destino guardado de lo que está por acreditar se corrige sin motivo', async () => {
+    const invoiceId = await invoice('1000', {
+      invoiceAllocations: [billed('1000')],
+    })
+    const check = instrument('check', '100')
+    const opId = await savedOrder(
+      [check],
+      [{ instrumentId: check.id, budgetId, invoiceId: null, amount: '100' }],
+    )
+    const [saved] = await savedAllocations(opId)
+    expect(
+      (
+        await edit(opId, 'orden_pago', '100', {
+          expectedVersion: 1,
+          paymentInstruments: [check],
+          paymentAllocations: [{ ...saved, invoiceId }],
+        })
+      ).error,
+    ).toBeNull()
+  })
+
+  it('cambiar un medio que ya cuenta sigue pidiendo motivo, aunque a la vez reciba su primer destino', async () => {
+    const transfer = instrument('transfer', '100')
+    const opId = await savedOrder([transfer])
+    const destination = {
+      instrumentId: transfer.id,
+      budgetId,
+      invoiceId: null,
+      amount: '100',
+    }
+    const save = (entry: Entry, correctionReason = '') =>
+      edit(opId, 'orden_pago', '100', {
+        expectedVersion: 1,
+        correctionReason,
+        paymentInstruments: [entry],
+        paymentAllocations: [destination],
+      })
+    expect(
+      (await save({ ...transfer, settledOn: '2024-06-21' })).error?.message,
+    ).toMatch(REASON)
+    expect((await save({ ...transfer, kind: 'cash' })).error?.message).toMatch(
+      REASON,
+    )
+    expect(await version(opId)).toBe('1')
+    // La referencia y el banco no cuentan.
+    expect(
+      (await save({ ...transfer, reference: 'TRF-1', bank: 'Banco' })).error,
+    ).toBeNull()
+  })
+
+  it('la acción de estado y la transferencia programada siguen igual', async () => {
+    const invoiceId = await invoice('1000', {
+      invoiceAllocations: [billed('1000')],
+    })
+    const check = instrument('check', '600')
+    const transfer = scheduled('400')
+    const opId = await savedOrder([check, transfer])
+    expect(
+      (
+        await edit(opId, 'orden_pago', '1000', {
+          expectedVersion: 1,
+          paymentInstruments: [check, transfer],
+          paymentAllocations: [check, transfer].map((entry) => ({
+            instrumentId: entry.id,
+            budgetId,
+            invoiceId,
+            amount: entry.amount,
+          })),
+        })
+      ).error,
+    ).toBeNull()
+    expect(await totals(invoiceId)).toMatchObject({ money: 0, reserved: 1000 })
+    // Acreditar lo que estaba por acreditar no corrige nada.
+    expect(
+      (await status(opId, transfer.id, 2, 'confirmed', '2024-07-01')).error,
+    ).toBeNull()
+    expect(
+      (await status(opId, check.id, 3, 'cleared', '2024-07-02')).error,
+    ).toBeNull()
+    expect(await totals(invoiceId)).toMatchObject({ money: 1000, reserved: 0 })
+    // Volver atrás un cheque acreditado sí.
+    expect((await status(opId, check.id, 4, 'pending')).error?.message).toMatch(
+      REASON,
+    )
+    expect(
+      (await status(opId, check.id, 4, 'pending', null, 'Cheque devuelto'))
+        .error,
+    ).toBeNull()
+    expect(await lastReason(opId)).toEqual({
+      reason: 'Cheque devuelto',
+      after_version: '5',
+    })
+    // Y la transferencia ya acreditada no se saca de su factura sin motivo.
+    const rows = await savedAllocations(opId)
+    const save = (correctionReason = '') =>
+      edit(opId, 'orden_pago', '1000', {
+        expectedVersion: 5,
+        correctionReason,
+        paymentInstruments: [
+          { ...check, status: 'pending', settledOn: null },
+          { ...transfer, status: 'confirmed', settledOn: '2024-07-01' },
+        ],
+        paymentAllocations: rows.map((row) =>
+          row.instrumentId === transfer.id ? { ...row, invoiceId: null } : row,
+        ),
+      })
+    expect((await save()).error?.message).toMatch(REASON)
+    expect((await save('Era un anticipo')).error).toBeNull()
+  })
+})

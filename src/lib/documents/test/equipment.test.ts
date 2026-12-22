@@ -18,6 +18,7 @@ function contextWithEquipment(
     documentos: [],
     facturas: [],
     invoiceBudgetIds: {},
+    paymentOrderBudgetIds: {},
     financeByDocument: {},
     equipos: [{ id: 'crane', nombre: 'Grúa histórica' }],
   }

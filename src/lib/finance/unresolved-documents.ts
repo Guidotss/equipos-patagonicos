@@ -1,5 +1,6 @@
 import type { Document, DocumentContext } from '@/lib/documents/screens'
 import { parseDecimalCents, sumCents } from './amounts'
+import { effectiveHistorical, historicalShares } from './historical-shares'
 
 /** Documentos vinculados que contienen importes monetarios todavía sin atribuir. */
 export function unresolvedDocuments(
@@ -8,6 +9,7 @@ export function unresolvedDocuments(
 ): Document[] {
   const linkedIds = new Set(documents.map((document) => document.id))
   const unresolvedIds = new Set<string>()
+  const shares = historicalShares(context)
   for (const document of context.documentos) {
     const finance = context.financeByDocument[document.id]
     if (!finance) continue
@@ -16,11 +18,11 @@ export function unresolvedDocuments(
       document.tipo_comprobante !== 'NC' &&
       linkedIds.has(document.id) &&
       finance.invoiceAllocations.some(
-        (allocation) =>
-          allocation.budgetId === null &&
-          (!document.deleted_at ||
-            parseDecimalCents(allocation.historicalSettledAmount)! > BigInt(0)),
-      )
+        (allocation) => allocation.budgetId === null,
+      ) &&
+      // Una factura anulada solo deja pendiente el cobro histórico que ninguna OP reemplazó.
+      (!document.deleted_at ||
+        effectiveHistorical(shares, document.id, null) > BigInt(0))
     ) {
       unresolvedIds.add(document.id)
     }

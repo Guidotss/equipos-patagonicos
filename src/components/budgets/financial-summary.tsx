@@ -7,7 +7,15 @@ import {
 } from '@/lib/finance/amounts'
 import type { Document } from '@/lib/documents/screens'
 import type { HistoricalAdvance } from '@/lib/finance/historical-advances'
-import { unresolvedBalanceText } from '@/lib/budgets/balance'
+import {
+  historicalDoubleCountText,
+  type HistoricalDoubleCount,
+} from '@/lib/finance/historical-double-count'
+import {
+  paymentOrderInstruction,
+  unresolvedBalanceText,
+  type PaymentOrderHint,
+} from '@/lib/budgets/balance'
 
 type FinancialSummaryProps = {
   billed: string
@@ -21,6 +29,10 @@ type FinancialSummaryProps = {
   paymentOnlyUnresolved: boolean
   documents: Document[]
   historicalAdvances?: HistoricalAdvance[]
+  /** Qué hacer en cada orden de pago con medios sin asignar (por ID de la orden). */
+  paymentOrderHints?: Record<string, PaymentOrderHint>
+  /** Pagos sin factura que pueden ser el mismo cobro que una factura de la carga histórica. */
+  historicalDoubleCount?: HistoricalDoubleCount | null
 }
 
 export function FinancialSummary({
@@ -35,6 +47,8 @@ export function FinancialSummary({
   paymentOnlyUnresolved,
   documents,
   historicalAdvances = [],
+  paymentOrderHints = {},
+  historicalDoubleCount = null,
 }: FinancialSummaryProps) {
   const cancelled = centsToDecimal(
     sumCents(
@@ -107,11 +121,60 @@ export function FinancialSummary({
             : 'Restauralas para volver a aplicarlos.'}
         </p>
       ) : null}
-      {balance === null ? (
+      {historicalDoubleCount ? (
+        <p
+          data-historical-double-count
+          className="mt-3 text-sm text-muted-foreground"
+        >
+          {historicalDoubleCountText(historicalDoubleCount).before}
+          {historicalDoubleCount.paymentOrders.map((document, index) => (
+            <span key={document.id}>
+              {index ? ', ' : ''}
+              <Link
+                className="text-primary underline"
+                href={`/documentos/${document.id}`}
+              >
+                {documentName(document)}
+              </Link>
+            </span>
+          ))}
+          {historicalDoubleCountText(historicalDoubleCount).after}
+        </p>
+      ) : null}
+      {balance === null && paymentOnlyUnresolved ? (
+        // Una indicación por orden de pago: qué tocar en «Destino del cobro» para que el saldo quede determinado.
+        <div className="mt-4 space-y-1 text-sm text-muted-foreground">
+          <p>
+            Hay {formatFinancialAmount(unallocatedPaymentAmount)} de medios de
+            pago sin asignar a un trabajo.
+          </p>
+          {unresolved.map((document) => {
+            const link = (
+              <Link
+                className="text-primary underline"
+                href={`/documentos/${document.id}`}
+              >
+                {documentName(document)}
+              </Link>
+            )
+            if (document.tipo !== 'orden_pago')
+              return <p key={document.id}>Revisá {link}.</p>
+            const { before, after } = paymentOrderInstruction(
+              paymentOrderHints[document.id],
+            )
+            return (
+              <p key={document.id} data-payment-order-hint={document.id}>
+                {before}
+                {link}
+                {after}
+              </p>
+            )
+          })}
+        </div>
+      ) : balance === null ? (
         <p className="mt-4 text-sm text-muted-foreground">
-          {paymentOnlyUnresolved
-            ? `Hay ${formatFinancialAmount(unallocatedPaymentAmount)} de medios de pago sin asignar a un trabajo. Completá “Destino del cobro” en ${unresolved.length > 1 ? 'las órdenes de pago' : 'la orden de pago'}: `
-            : 'Revisá la distribución de las facturas y el destino del cobro de las órdenes de pago: '}
+          Revisá la distribución de las facturas y el destino del cobro de las
+          órdenes de pago:{' '}
           {unresolved.map((document, index) => (
             <span key={document.id}>
               {index ? ', ' : ''}
@@ -119,10 +182,7 @@ export function FinancialSummary({
                 className="text-primary underline"
                 href={`/documentos/${document.id}`}
               >
-                {document.numero ||
-                  (document.tipo === 'factura'
-                    ? 'Factura sin número'
-                    : 'Orden de pago sin número')}
+                {documentName(document)}
               </Link>
             </span>
           ))}
@@ -130,6 +190,15 @@ export function FinancialSummary({
         </p>
       ) : null}
     </section>
+  )
+}
+
+function documentName(document: Document): string {
+  return (
+    document.numero ||
+    (document.tipo === 'factura'
+      ? 'Factura sin número'
+      : 'Orden de pago sin número')
   )
 }
 

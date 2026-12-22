@@ -40,7 +40,11 @@ import {
   applyPaymentOrderProposal,
   replacementRequiresReason,
 } from './payment-order-proposal-model'
-import { paymentAllocationBudgetErrors } from './document-finance-model'
+import {
+  PAYMENT_CHANGE_REASON_REQUIRED,
+  paymentAllocationBudgetErrors,
+  paymentChangesRequireReason,
+} from './document-finance-model'
 import { typeChangeFinance } from './document-type-change'
 import { documentLostWork } from './document-lost-work'
 
@@ -494,6 +498,21 @@ export function useDocumentForm(props: DocumentFormProps) {
             `payment-allocation-${allocations[first].id ?? first}-budget`,
           )
           ?.focus()
+        return
+      }
+      // La base pide motivo si cambia un pago ya acreditado o retenido, o si se quita, redirige o achica un destino que
+      // ya tenía guardado (darle destino a lo que no lo tenía, como «Aplicar todo…», no): se avisa antes y el foco va al
+      // motivo.
+      if (
+        document?.tipo === 'orden_pago' &&
+        !finance.reason.trim() &&
+        paymentChangesRequireReason(finance.persistedSnapshot, finance.snapshot)
+      ) {
+        setMessage(PAYMENT_CHANGE_REASON_REQUIRED)
+        setErrors({
+          'finance.correctionReason': PAYMENT_CHANGE_REASON_REQUIRED,
+        })
+        globalThis.document.getElementById('financial-reason')?.focus()
         return
       }
     }

@@ -1698,9 +1698,11 @@ export type Database = {
           cliente_id: string
           cobrado: number | null
           credited_money: number | null
+          effective_historical_amount: number | null
           estado_cobro: string | null
           fecha: string | null
           fecha_vencimiento: string | null
+          historical_settled_amount: number | null
           id: string
           legacy_settled_amount: number | null
           monto: number | null

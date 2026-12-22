@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { AmountInput } from '@/components/form/amount-input'
 import { Field } from '@/components/form/field'
@@ -15,10 +15,19 @@ import { paymentInstrumentLabels } from '@/lib/finance/labels'
 import type { DocumentContext } from '@/lib/documents/screens'
 import type { DocumentFinanceState } from './use-document-finance'
 import { paymentInvoiceLedger } from './payment-capacity'
-import { suggestPaymentAllocations } from './payment-allocation-suggestion'
+import {
+  HISTORICAL_REPLACEMENT_NOTE,
+  paymentAllocationShortcut,
+  paymentShortcutAction,
+  paymentShortcutHelp,
+  rowHistoricalNote,
+  shortcutAppliedNotice,
+  type ShortcutApplied,
+} from './payment-allocation-shortcut'
 import {
   changeAllocationBudget,
   isLegacyUnknownBudget,
+  paymentChangesRequireReason,
   paymentInvoiceOptionLabel,
   paymentOrderTotals,
 } from './document-finance-model'
@@ -74,16 +83,46 @@ export function PaymentAllocationsSection({
     const budget = context.budgets.find((item) => item.id === budgetId)
     return budget ? `N° ${budget.numero}` : 'Trabajo no disponible'
   }
-  const suggestion = useMemo(
+  const shortcut = useMemo(
     () =>
-      suggestPaymentAllocations(
+      paymentAllocationShortcut({
         context,
         selectedBudgetIds,
-        finance.snapshot,
+        draft: finance.snapshot,
+        persistedIds,
         documentId,
-      ),
-    [context, selectedBudgetIds, finance.snapshot, documentId],
+        newId: () => crypto.randomUUID(),
+      }),
+    [context, selectedBudgetIds, finance.snapshot, persistedIds, documentId],
   )
+  const shortcutAction = paymentShortcutAction(shortcut)
+  const shortcutHelp = paymentShortcutHelp(shortcut)
+  // El atajo solo agrega destino, que no pide motivo. Lo pide si antes se cambió un medio ya acreditado o retenido, o
+  // se quitó, redirigió o achicó un destino que ya tenía guardado.
+  const shortcutNeedsReason =
+    (shortcut.kind === 'invoice' || shortcut.kind === 'advance') &&
+    paymentChangesRequireReason(finance.persistedSnapshot, {
+      ...finance.snapshot,
+      paymentAllocations: shortcut.allocations,
+    })
+  const [shortcutApplied, setShortcutApplied] =
+    useState<ShortcutApplied | null>(null)
+  // «Listo» solo mientras los destinos y los medios sean los que dejó el atajo: si después se tocan, ya no lo completó él.
+  const appliedNotice = shortcutAppliedNotice(shortcutApplied, finance.snapshot)
+  const appliedId = useId()
+  function applyShortcut() {
+    if (shortcut.kind !== 'invoice' && shortcut.kind !== 'advance') return
+    finance.updateAllocations(shortcut.allocations)
+    setShortcutApplied({
+      reason: shortcutNeedsReason,
+      instruments: finance.snapshot.paymentInstruments,
+      allocations: shortcut.allocations,
+    })
+    // El botón desaparece con lo que faltaba asignar: el foco pasa al aviso que lo reemplaza.
+    requestAnimationFrame(() =>
+      globalThis.document.getElementById(appliedId)?.focus(),
+    )
+  }
   // A todo el ancho de la hoja y en dos líneas por destino (medio e importe; trabajo y factura) para que el medio, el
   // trabajo y el número de factura se lean enteros.
   return (
@@ -93,38 +132,61 @@ export function PaymentAllocationsSection({
       descripcion="Asigná cada porción de un medio a un trabajo y, si corresponde, aplicala a una factura."
     >
       <div className="flex flex-col gap-4">
-        {suggestion.kind === 'ready' ? (
-          <div className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-            <p>
-              Encontramos una factura compatible con este trabajo y saldo para
-              todos los medios. Revisá los destinos antes de guardar.
-            </p>
+        {shortcutAction ? (
+          <div
+            data-payment-shortcut
+            className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm"
+          >
+            <p>{shortcutHelp}</p>
+            {shortcut.kind === 'invoice' && shortcut.historical > BigInt(0) ? (
+              <p>{HISTORICAL_REPLACEMENT_NOTE}</p>
+            ) : null}
+            {shortcutNeedsReason ? (
+              <p className="text-muted-foreground">
+                Como cambiaste pagos ya acreditados o retenidos, o destinos que
+                ya tenían, al guardar te vamos a pedir un motivo.
+              </p>
+            ) : null}
             <Button
               type="button"
-              variant="outline"
-              className="w-fit"
-              onClick={() =>
-                finance.updateAllocations(
-                  suggestion.allocations.map((allocation) => ({
-                    ...allocation,
-                    id: crypto.randomUUID(),
-                  })),
-                )
-              }
+              className="h-auto min-h-10 w-fit max-w-full whitespace-normal"
+              onClick={applyShortcut}
             >
-              Aplicar los medios a la factura
+              {shortcutAction}
             </Button>
           </div>
-        ) : null}
-        {suggestion.kind === 'duplicate' ? (
-          <p role="alert" className="rounded-md border bg-muted p-3 text-sm">
-            Hay otra orden de pago activa con los mismos medios e importes.
-            Revisá cuál corresponde antes de aplicarlos automáticamente.
+        ) : shortcutHelp ? (
+          <p
+            data-payment-shortcut
+            className="rounded-md border bg-muted p-3 text-sm"
+          >
+            {shortcutHelp}
+          </p>
+        ) : appliedNotice && shortcut.kind === 'none' ? (
+          <p
+            id={appliedId}
+            role="status"
+            tabIndex={-1}
+            className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {appliedNotice.reason
+              ? 'Listo: completamos los destinos. Revisalos, escribí el motivo en «Motivo de corrección» y guardá.'
+              : 'Listo: completamos los destinos. Revisalos y guardá.'}
           </p>
         ) : null}
         {rows.map((row, index) => {
           const prefix = `payment-allocation-${row.id ?? index}`
           const legacyUnknown = isLegacyUnknownBudget(row, persistedAllocations)
+          // Un pago cargado sin factura puede ser el comprobante de un cobro de la carga histórica: si queda así, el
+          // mismo dinero se cuenta dos veces (como pago sin factura y como cobro histórico). Solo se nombran las que
+          // esta fila todavía puede elegir en «Factura»; si elegirla corrige un destino guardado, avisa el motivo.
+          const historicalNote = rowHistoricalNote({
+            context,
+            ledger,
+            persisted: finance.persistedSnapshot,
+            draft: finance.snapshot,
+            index,
+          })
           return (
             <div
               key={row.id ?? index}
@@ -238,6 +300,13 @@ export function PaymentAllocationsSection({
                 <Field
                   id={`${prefix}-invoice`}
                   label="Factura (opcional)"
+                  help={
+                    row.invoiceId &&
+                    row.budgetId &&
+                    ledger.historical(row.invoiceId, row.budgetId) > BigInt(0)
+                      ? HISTORICAL_REPLACEMENT_NOTE
+                      : undefined
+                  }
                   className="@xl:col-span-6 @3xl:col-span-3"
                 >
                   <NativeSelect
@@ -279,6 +348,11 @@ export function PaymentAllocationsSection({
                     ) : null}
                   </NativeSelect>
                 </Field>
+                {historicalNote ? (
+                  <p className="text-sm text-muted-foreground @xl:col-span-6">
+                    {historicalNote}
+                  </p>
+                ) : null}
                 {(!row.invoiceId ||
                   context.documentos.some(
                     (item) =>
@@ -385,6 +459,14 @@ export function PaymentAllocationsSection({
                       </span>
                     )}
                   </span>
+                  {balance.historical > BigInt(0) ? (
+                    // El cobro histórico no resta del disponible: lo que aplica esta orden lo reemplaza.
+                    <span className="basis-full text-muted-foreground">
+                      Figura cobrada en la carga histórica por{' '}
+                      {money(balance.historical)}: lo que aplica esta orden
+                      reemplaza ese cobro, no se suma.
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>

@@ -139,7 +139,7 @@ describe('parte de cada factura que corresponde a un trabajo', () => {
     expect(shares.FA103).toBeUndefined()
   })
 
-  it('cuenta el cobro anterior al sistema y los cobros heredados reconocidos, no los anulados ni las OP anuladas', () => {
+  it('el cobro heredado reconocido reemplaza al anterior al sistema; no cuentan los anulados ni las OP anuladas', () => {
     const shares = invoiceSharesForBudget(
       context(
         {
@@ -179,8 +179,10 @@ describe('parte de cada factura que corresponde a un trabajo', () => {
       ),
       B39,
     )
+    // Lo que las OP aplican o reservan en (FA102, N° 116139) reemplaza los 50.000 históricos: 25.000 reconocidos más
+    // la transferencia programada de 100.000 de la base. Queda 600.000 − 25.000 reconocidos.
     expect(shares.FA102).toMatchObject({
-      balance: '525000.00',
+      balance: '575000.00',
       collected: true,
     })
   })

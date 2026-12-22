@@ -1,13 +1,18 @@
 import type { DocumentContext, Document } from '@/lib/documents/screens'
-import { centsToDecimal, parseDecimalCents, sumCents } from './amounts'
+import { centsToDecimal } from './amounts'
+import { effectiveHistorical, historicalShares } from './historical-shares'
 
 export type HistoricalAdvance = { document: Document; amount: string }
 
-/** Una factura anulada conserva su cobro histórico sin crear una orden de pago. */
+/**
+ * Una factura anulada conserva su cobro histórico sin crear una orden de pago. Cuenta solo la parte que ninguna OP
+ * reemplazó (lo aplicado con OP ya figura como pago), igual que unapplied_advances en v_presupuestos.
+ */
 export function historicalAdvances(
   context: DocumentContext,
   budgetId: string,
 ): HistoricalAdvance[] {
+  const shares = historicalShares(context)
   return context.documentos.flatMap((document) => {
     if (
       document.tipo !== 'factura' ||
@@ -15,15 +20,7 @@ export function historicalAdvances(
       document.tipo_comprobante === 'NC'
     )
       return []
-    const rows =
-      context.financeByDocument[document.id]?.invoiceAllocations ?? []
-    const amount = sumCents(
-      rows
-        .filter((row) => row.budgetId === budgetId)
-        .map(
-          (row) => parseDecimalCents(row.historicalSettledAmount) ?? BigInt(0),
-        ),
-    )
+    const amount = effectiveHistorical(shares, document.id, budgetId)
     return amount > BigInt(0)
       ? [{ document, amount: centsToDecimal(amount) }]
       : []

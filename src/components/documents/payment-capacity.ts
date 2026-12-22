@@ -31,12 +31,18 @@ export type PaymentInvoiceBalance = {
   pending: bigint
   /** Lo que le queda después de esta orden; negativo si los destinos se pasan. */
   remaining: bigint
+  /**
+   * Cobro histórico de la carga original en esa factura y ese trabajo que ninguna otra orden reemplazó. No ocupa lugar:
+   * lo que aplica esta orden lo reemplaza, no se suma.
+   */
+  historical: bigint
 }
 
 /**
  * Cuentas de las facturas para la orden que se edita. Devuelve la reserva propia persistida antes de evaluar el
  * borrador actual: `available` no depende de los destinos del borrador (es el mismo en todas las filas), `remaining`
  * los descuenta a todos y `capacity` es lo que puede llevar una fila (lo que queda más lo que ya lleva ella).
+ * `historical` es el cobro histórico que esta orden puede reemplazar: no resta lugar, como en validate_financial_client.
  */
 export function paymentInvoiceLedger(
   context: DocumentContext,
@@ -45,6 +51,8 @@ export function paymentInvoiceLedger(
 ) {
   const global = new Map<string, bigint>()
   const work = new Map<string, bigint>()
+  const historicalWork = new Map<string, bigint>()
+  const othersWork = new Map<string, bigint>()
   const add = (map: Map<string, bigint>, key: string, value: bigint) =>
     map.set(key, (map.get(key) ?? ZERO) + value)
   for (const invoice of context.facturas) {
@@ -57,15 +65,17 @@ export function paymentInvoiceLedger(
   for (const document of context.documentos) {
     const entry = context.financeByDocument[document.id]
     if (!entry || document.deleted_at) continue
+    // El cobro histórico no ocupa lugar: lo que se aplica lo reemplaza, como en validate_financial_client.
     if (document.tipo === 'factura')
       for (const row of entry.invoiceAllocations) {
-        if (row.budgetId)
-          add(
-            work,
-            workKey(document.id, row.budgetId),
-            (parseDecimalCents(row.amount) ?? ZERO) -
-              (parseDecimalCents(row.historicalSettledAmount) ?? ZERO),
-          )
+        if (!row.budgetId) continue
+        const key = workKey(document.id, row.budgetId)
+        add(work, key, parseDecimalCents(row.amount) ?? ZERO)
+        add(
+          historicalWork,
+          key,
+          parseDecimalCents(row.historicalSettledAmount) ?? ZERO,
+        )
       }
     if (document.tipo !== 'orden_pago') continue
     const reserved = new Set(
@@ -75,8 +85,10 @@ export function paymentInvoiceLedger(
       if (!row.invoiceId || !reserved.has(row.instrumentId)) continue
       const amount = parseDecimalCents(row.amount) ?? ZERO
       if (persistedIds.has(row.instrumentId)) add(global, row.invoiceId, amount)
-      else if (row.budgetId)
+      else if (row.budgetId) {
         add(work, workKey(row.invoiceId, row.budgetId), -amount)
+        add(othersWork, workKey(row.invoiceId, row.budgetId), amount)
+      }
     }
   }
   const draftReserved = new Set(
@@ -111,6 +123,20 @@ export function paymentInvoiceLedger(
       (work.get(workKey(invoiceId, budgetId)) ?? ZERO) -
         (allocatedWork.get(workKey(invoiceId, budgetId)) ?? ZERO),
     )
+  /** Lo que todavía cuenta como cobrado en la carga histórica sin esta orden (como historical-shares). */
+  const historical = (invoiceId: string, budgetId: string) => {
+    const key = workKey(invoiceId, budgetId)
+    const rest =
+      (historicalWork.get(key) ?? ZERO) - (othersWork.get(key) ?? ZERO)
+    return rest > ZERO ? rest : ZERO
+  }
+  /** Lo que queda del cobro histórico después de lo que esta orden ya aplica en esa factura y ese trabajo. */
+  const historicalAfterDraft = (invoiceId: string, budgetId: string) => {
+    const rest =
+      historical(invoiceId, budgetId) -
+      (allocatedWork.get(workKey(invoiceId, budgetId)) ?? ZERO)
+    return rest > ZERO ? rest : ZERO
+  }
   const capacity = (invoiceId: string, row: PaymentAllocation) => {
     if (!row.budgetId) return ZERO
     const own =
@@ -133,12 +159,22 @@ export function paymentInvoiceLedger(
           applied: allocatedWork.get(workKey(invoiceId, budgetId)) ?? ZERO,
           pending: pendingWork.get(workKey(invoiceId, budgetId)) ?? ZERO,
           remaining: remaining(invoiceId, budgetId),
+          historical: historical(invoiceId, budgetId),
         },
       ]
     })
   }
-  return { available, capacity, balances }
+  return {
+    available,
+    remaining,
+    capacity,
+    historical,
+    historicalAfterDraft,
+    balances,
+  }
 }
+
+export type PaymentInvoiceLedger = ReturnType<typeof paymentInvoiceLedger>
 
 /** Lo que puede llevar cada fila de destino de una factura (ver paymentInvoiceLedger). */
 export function paymentInvoiceCapacity(

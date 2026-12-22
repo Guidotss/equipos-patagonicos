@@ -9,6 +9,7 @@ import {
   isLegacyUnknownBudget,
   MISSING_ALLOCATION_BUDGET,
   paymentAllocationBudgetErrors,
+  paymentChangesRequireReason,
   paymentInstrumentsLine,
   paymentInvoiceOptionLabel,
   paymentOrderTotals,
@@ -609,5 +610,182 @@ describe('totales del panel de la orden de pago', () => {
       paymentOrderTotals([instrument('cash', 'cash', 'confirmed', '1,2,3')], [])
         .money,
     ).toBe(BigInt(0))
+  })
+})
+
+describe('motivo al guardar una orden de pago', () => {
+  const make = (
+    id: string,
+    kind: PaymentInstrument['kind'],
+    status: PaymentInstrument['status'],
+  ): PaymentInstrument => ({
+    id,
+    kind,
+    status,
+    amount: '100.00',
+    receivedOn: null,
+    dueOn: null,
+    settledOn: ['confirmed', 'cleared'].includes(status) ? '2026-11-20' : null,
+    reference: '',
+    bank: '',
+  })
+  const saved = {
+    paymentInstruments: [
+      make('withholding', 'withholding', 'confirmed'),
+      make('check', 'check', 'pending'),
+      make('cleared', 'check', 'cleared'),
+    ],
+    paymentAllocations: [
+      {
+        id: 'cleared-destination',
+        instrumentId: 'cleared',
+        budgetId: 'work',
+        invoiceId: null,
+        amount: '100.00',
+      },
+    ],
+  }
+  const destination = (instrumentId: string): PaymentAllocation => ({
+    id: `new-${instrumentId}`,
+    instrumentId,
+    budgetId: 'work',
+    invoiceId: 'invoice',
+    amount: '100.00',
+  })
+
+  it('no lo pide si un medio ya acreditado o retenido recibe su primer destino, como la base', () => {
+    expect(
+      paymentChangesRequireReason(saved, {
+        ...saved,
+        paymentAllocations: [
+          ...saved.paymentAllocations,
+          destination('withholding'),
+        ],
+      }),
+    ).toBe(false)
+  })
+
+  it('no lo pide al darle destino a lo que falta: otra fila o más importe en la misma', () => {
+    const partial = {
+      ...saved,
+      paymentAllocations: [{ ...saved.paymentAllocations[0], amount: '60.00' }],
+    }
+    // Otra fila con lo que le falta al medio, a otra factura.
+    expect(
+      paymentChangesRequireReason(partial, {
+        ...partial,
+        paymentAllocations: [
+          ...partial.paymentAllocations,
+          { ...destination('cleared'), amount: '40.00' },
+        ],
+      }),
+    ).toBe(false)
+    // La misma fila, con el mismo trabajo y factura, sube hasta el importe del medio.
+    expect(
+      paymentChangesRequireReason(partial, {
+        ...partial,
+        paymentAllocations: [
+          { ...partial.paymentAllocations[0], amount: '100,00' },
+        ],
+      }),
+    ).toBe(false)
+  })
+
+  it('no lo pide por lo que está por acreditar, por la referencia o el banco, ni por el mismo importe escrito distinto', () => {
+    expect(
+      paymentChangesRequireReason(saved, {
+        paymentInstruments: saved.paymentInstruments.map((item) =>
+          item.id === 'cleared'
+            ? { ...item, reference: '123', bank: 'Banco', amount: '100,00' }
+            : item,
+        ),
+        paymentAllocations: [
+          { ...saved.paymentAllocations[0], amount: '100' },
+          destination('check'),
+        ],
+      }),
+    ).toBe(false)
+  })
+
+  it('lo pide al quitar, redirigir o achicar un destino guardado, o al cambiar o quitar un medio que cuenta', () => {
+    const [kept] = saved.paymentAllocations
+    for (const paymentAllocations of [
+      // Quitar el destino, o rehacerlo igual en otra fila.
+      [],
+      [{ ...kept, id: 'other-row' }],
+      // Moverlo a una factura, a otro trabajo o a otro medio.
+      [{ ...kept, invoiceId: 'invoice' }],
+      [{ ...kept, budgetId: 'other-work' }],
+      [{ ...kept, instrumentId: 'withholding' }],
+      // Bajarle el importe, aunque lo que falta vaya a otra fila; o dejarlo a medio escribir.
+      [
+        { ...kept, amount: '60.00' },
+        { ...destination('cleared'), amount: '40.00' },
+      ],
+      [{ ...kept, amount: '1.0,0' }],
+    ])
+      expect(
+        paymentChangesRequireReason(saved, { ...saved, paymentAllocations }),
+        JSON.stringify(paymentAllocations),
+      ).toBe(true)
+    expect(
+      paymentChangesRequireReason(saved, {
+        ...saved,
+        paymentInstruments: saved.paymentInstruments.map((item) =>
+          item.id === 'withholding' ? { ...item, amount: '90.00' } : item,
+        ),
+      }),
+    ).toBe(true)
+    // Cambiar el medio pide motivo aunque a la vez reciba su primer destino.
+    expect(
+      paymentChangesRequireReason(saved, {
+        paymentInstruments: saved.paymentInstruments.map((item) =>
+          item.id === 'withholding'
+            ? { ...item, settledOn: '2026-11-21' }
+            : item,
+        ),
+        paymentAllocations: [
+          ...saved.paymentAllocations,
+          destination('withholding'),
+        ],
+      }),
+    ).toBe(true)
+    expect(
+      paymentChangesRequireReason(saved, {
+        ...saved,
+        paymentInstruments: saved.paymentInstruments.filter(
+          (item) => item.id !== 'cleared',
+        ),
+        paymentAllocations: [],
+      }),
+    ).toBe(true)
+  })
+
+  it('un destino guardado de lo que está por acreditar se cambia sin motivo', () => {
+    const pending = {
+      ...saved,
+      paymentAllocations: [
+        ...saved.paymentAllocations,
+        { ...destination('check'), id: 'check-destination' },
+      ],
+    }
+    expect(
+      paymentChangesRequireReason(pending, {
+        ...pending,
+        paymentAllocations: [
+          saved.paymentAllocations[0],
+          { ...destination('check'), id: 'check-destination', invoiceId: null },
+        ],
+      }),
+    ).toBe(false)
+  })
+
+  it('en una orden nueva no hay nada guardado que corregir', () => {
+    expect(
+      paymentChangesRequireReason(
+        { paymentInstruments: [], paymentAllocations: [] },
+        { ...saved, paymentAllocations: [destination('withholding')] },
+      ),
+    ).toBe(false)
   })
 })

@@ -12,6 +12,10 @@ import {
   parseAmountCents,
   sumCents,
 } from '@/lib/finance/amounts'
+import {
+  instrumentChangeRequiresReason,
+  keepsSavedDestination,
+} from '@/lib/finance/correction-reason'
 
 const ZERO = BigInt(0)
 const money = (cents: bigint) => formatFinancialAmount(centsToDecimal(cents))
@@ -225,6 +229,45 @@ export function paymentAllocationBudgetErrors(
         MISSING_ALLOCATION_BUDGET
   })
   return errors
+}
+
+/** Mismo importe aunque esté escrito distinto («100», «100.00», «100,00»); lo que no se entiende se compara tal cual. */
+const amountKey = (value: string) =>
+  parseAmountCents(value)?.toString() ?? `texto:${value}`
+
+export const PAYMENT_CHANGE_REASON_REQUIRED =
+  'Escribí un motivo antes de guardar: cambiaste pagos ya acreditados o retenidos, o destinos que ya tenían.'
+
+/**
+ * Misma regla que private.require_correction_reason al guardar una orden de pago: un medio guardado que ya cuenta
+ * (acreditado, retenido o cobro anterior reconocido) o un cobro anterior al sistema pide motivo si cambia su tipo,
+ * estado, importe o fecha de acreditación, o si se quita, se redirige o se achica un destino que ya tenía guardado
+ * (keepsSavedDestination). Darle destino a lo que no lo tenía (filas nuevas o más importe en la misma fila) no lo
+ * pide. La referencia, el banco y las fechas de recepción y vencimiento no cuentan. Anticipa el error de la base
+ * para llevar el foco al motivo.
+ */
+export function paymentChangesRequireReason(
+  persisted: Pick<DocumentFinance, 'paymentInstruments' | 'paymentAllocations'>,
+  draft: Pick<DocumentFinance, 'paymentInstruments' | 'paymentAllocations'>,
+): boolean {
+  return persisted.paymentInstruments.some((saved) => {
+    if (!instrumentChangeRequiresReason(saved)) return false
+    const current = draft.paymentInstruments.find(
+      (item) => item.id === saved.id,
+    )
+    return (
+      !current ||
+      current.kind !== saved.kind ||
+      current.status !== saved.status ||
+      amountKey(current.amount) !== amountKey(saved.amount) ||
+      (current.settledOn ?? null) !== (saved.settledOn ?? null) ||
+      persisted.paymentAllocations.some(
+        (row) =>
+          row.instrumentId === saved.id &&
+          !keepsSavedDestination(row, draft.paymentAllocations),
+      )
+    )
+  })
 }
 
 /** «FA 0001-00000123 · disponible $ 100,00»; sin trabajo no hay capacidad que mostrar. */

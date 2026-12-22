@@ -52,10 +52,15 @@ export async function contextoDocument(
       ),
     ])
   const invoiceBudgetIds: DocumentContext['invoiceBudgetIds'] = {}
+  const paymentOrderBudgetIds: DocumentContext['paymentOrderBudgetIds'] = {}
   const documents = documentsWithBudgets.map(
     ({ documento_presupuestos: links, ...document }) => {
       if (document.tipo === 'factura')
         invoiceBudgetIds[document.id] = links.map((link) => link.cotizacion_id)
+      if (document.tipo === 'orden_pago')
+        paymentOrderBudgetIds[document.id] = links.map(
+          (link) => link.cotizacion_id,
+        )
       return document
     },
   )
@@ -94,6 +99,7 @@ export async function contextoDocument(
     documentos: documents,
     facturas: invoices,
     invoiceBudgetIds,
+    paymentOrderBudgetIds,
     equipos: equipment,
     financeByDocument,
   }

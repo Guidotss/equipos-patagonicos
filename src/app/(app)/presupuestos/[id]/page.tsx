@@ -14,6 +14,8 @@ import { contextoDocument } from '@/lib/documents/queries'
 import { FinancialSummary } from '@/components/budgets/financial-summary'
 import { unresolvedDocuments } from '@/lib/finance/unresolved-documents'
 import { historicalAdvances } from '@/lib/finance/historical-advances'
+import { historicalDoubleCount } from '@/lib/finance/historical-double-count'
+import { paymentOrderHint } from '@/components/documents/payment-allocation-shortcut'
 import { createClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/validation'
 import { withBudgetSubjects } from '@/lib/budgets/subjects'
@@ -94,6 +96,13 @@ export default async function BudgetPage({
     advances: budget.exact_advances,
     balance: budget.exact_balance,
   })
+  const unresolved = unresolvedDocuments(documentos, contexto)
+  // Lo mismo que va a encontrar la oficina al abrir cada orden de pago con medios sin asignar.
+  const paymentOrderHints = Object.fromEntries(
+    unresolved
+      .filter((item) => item.tipo === 'orden_pago')
+      .map((item) => [item.id, paymentOrderHint(contexto, item.id)]),
+  )
   const indicadores = [
     ['orden de compra', 'órdenes de compra', budget.ordenes_compra],
     ['remito', 'remitos', budget.remitos],
@@ -158,8 +167,10 @@ export default async function BudgetPage({
             budget.linked_unallocated_instrument_amount,
           )}
           paymentOnlyUnresolved={isPaymentOnlyUnresolved(budget)}
-          documents={unresolvedDocuments(documentos, contexto)}
+          documents={unresolved}
           historicalAdvances={historicalAdvances(contexto, id)}
+          paymentOrderHints={paymentOrderHints}
+          historicalDoubleCount={historicalDoubleCount(contexto, id)}
         />
         <p className="text-sm text-muted-foreground">
           {indicadores

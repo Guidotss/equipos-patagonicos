@@ -33,6 +33,7 @@ export const EMPTY_DOCUMENT_CONTEXT: DocumentContext = {
   documentos: [],
   facturas: [],
   invoiceBudgetIds: {},
+  paymentOrderBudgetIds: {},
   equipos: [],
   financeByDocument: {},
 }

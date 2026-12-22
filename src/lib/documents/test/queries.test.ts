@@ -25,7 +25,8 @@ function clientWithPages(failDocumentPage = false) {
     documentos: Array.from({ length: 1001 }, (_, index) => ({
       id: `document-${index}`,
       equipo_id: null,
-      tipo: index % 2 === 0 ? 'factura' : 'remito',
+      tipo:
+        index % 2 === 0 ? 'factura' : index === 999 ? 'orden_pago' : 'remito',
       documento_presupuestos: [{ cotizacion_id: `budget-${index}` }],
     })),
     v_facturas: Array.from({ length: 1001 }, (_, index) => ({
@@ -87,6 +88,10 @@ describe('contexto documental completo', () => {
     expect(context.facturas).toHaveLength(1001)
     expect(context.invoiceBudgetIds['document-1000']).toEqual(['budget-1000'])
     expect(context.invoiceBudgetIds).not.toHaveProperty('document-999')
+    // Los trabajos de cada orden de pago, para el atajo de «Destino del cobro» en la ficha del presupuesto.
+    expect(context.paymentOrderBudgetIds).toEqual({
+      'document-999': ['budget-999'],
+    })
     expect(ranges).toEqual({
       cotizaciones: [0, 500, 1000],
       documentos: [0, 500, 1000],
@@ -118,7 +123,7 @@ describe('contexto documental completo', () => {
       'fecha_vencimiento',
       'id',
     ])
-    expect(vi.mocked(readFinanceByDocument).mock.calls[0][1]).toHaveLength(501)
+    expect(vi.mocked(readFinanceByDocument).mock.calls[0][1]).toHaveLength(502)
     expect(context.financeByDocument['document-1']).toEqual({
       invoiceAllocations: [],
       paymentInstruments: [],

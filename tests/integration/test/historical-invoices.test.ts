@@ -26,6 +26,8 @@ validateEnvTests()
 const MARCA = `historica-${crypto.randomUUID()}`
 const clientId = crypto.randomUUID()
 const otroClientId = crypto.randomUUID()
+// Cliente propio de los casos de reemplazo: validate_financial_client mira todo el cliente a la vez.
+const replacementClientId = crypto.randomUUID()
 let activo: Awaited<ReturnType<typeof crearUser>>
 let inactivo: Awaited<ReturnType<typeof crearUser>>
 let operador: SupabaseClient
@@ -73,12 +75,14 @@ beforeAll(async () => {
   operador = await clientWithSession(activo)
   deshabilitado = await clientWithSession(inactivo)
   await sql(
-    'insert into public.clientes (id, razon_social) values ($1, $2), ($3, $4)',
+    'insert into public.clientes (id, razon_social) values ($1, $2), ($3, $4), ($5, $6)',
     [
       clientId,
       `Cliente sintético ${MARCA}`,
       otroClientId,
       `Otro cliente sintético ${MARCA}`,
+      replacementClientId,
+      `Cliente con cobros históricos reemplazados ${MARCA}`,
     ],
   )
   budgetNormal = await newBudget(activo.client, clientId, MARCA)
@@ -87,16 +91,18 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     await sql(
-      'delete from public.op_facturas where op_id in (select id from public.documentos where cliente_id = $1)',
-      [clientId],
+      'delete from public.op_facturas where op_id in (select id from public.documentos where cliente_id = any($1::uuid[]))',
+      [[clientId, replacementClientId]],
     )
     await sql('delete from public.facturas_historicas where lote = $1', [MARCA])
-    await removeFinancialFixtureDocuments('cliente_id = $1', [clientId])
-    await sql('delete from public.cotizaciones where cliente_id = $1', [
-      clientId,
-    ])
+    for (const customer of [clientId, replacementClientId]) {
+      await removeFinancialFixtureDocuments('cliente_id = $1', [customer])
+      await sql('delete from public.cotizaciones where cliente_id = $1', [
+        customer,
+      ])
+    }
     await sql('delete from public.clientes where id = any($1::uuid[])', [
-      [clientId, otroClientId],
+      [clientId, otroClientId, replacementClientId],
     ])
     await limpiarFilesSubidos()
   } finally {
@@ -104,14 +110,14 @@ afterAll(async () => {
   }
 })
 
-async function entryNew() {
+async function entryNew(customer = clientId) {
   const archivo = await uploadFile(
     activo.client,
-    clientId,
+    customer,
     'Factura sintética.pdf',
   )
   return {
-    cliente_id: clientId,
+    cliente_id: customer,
     emisor_cuit: '30712345678',
     numero: `00002-${String(nextInvoice++).padStart(8, '0')}`,
     fecha: '2024-06-20',
@@ -571,8 +577,19 @@ describe('importación histórica con evidencia y cobro confirmado', () => {
     expect((await saldos(result.factura_id)).saldo).toBe('0.00')
   })
 
-  it('no permite aplicar una OP ni restaurarla contra el cobro histórico', async () => {
+  it('una OP reemplaza el cobro histórico y no deja pasar el monto de la factura al aplicar ni al restaurar', async () => {
     const result = await importOk()
+    // El cobro histórico no ocupa lugar: lo que se aplica lo reemplaza.
+    const first = await documentNormal('orden_pago', {}, [
+      { factura_id: result.factura_id, monto_aplicado: 1222.5 },
+    ])
+    expect(first.error).toBeNull()
+    expect(await saldos(result.factura_id)).toEqual({
+      monto: '1222.50',
+      cobrado: '1222.50',
+      saldo: '0.00',
+      estado_cobro: 'cobrada',
+    })
     expect(
       (
         await documentNormal('orden_pago', {}, [
@@ -622,6 +639,12 @@ describe('importación histórica con evidencia y cobro confirmado', () => {
         })
       ).error?.message,
     ).toMatch(/El cobro y las reservas superan/)
+    expect(
+      await sql(
+        'select cobrado::text from public.facturas_historicas where factura_id = $1',
+        [result.factura_id],
+      ),
+    ).toEqual([{ cobrado: '1222.50' }])
   })
 
   it('preserva una redistribución explícita del cobro histórico al reintentar la importación', async () => {
@@ -748,6 +771,620 @@ describe('importación histórica con evidencia y cobro confirmado', () => {
       ).error,
     ).toBeNull()
     expect((await saldos(invoice.data!)).saldo).toBe('1500.00')
+  })
+})
+
+describe('el cobro histórico se reemplaza con lo que identifican las OP', () => {
+  type Kind = 'cash' | 'transfer' | 'check' | 'withholding'
+  type Instrument = ReturnType<typeof means>
+  type Destination = {
+    instrument: Instrument
+    budgetId: string
+    invoiceId: string | null
+    amount: string
+  }
+
+  function means(
+    kind: Kind,
+    amount: string,
+    status = kind === 'check' ? 'pending' : 'confirmed',
+  ) {
+    return {
+      id: crypto.randomUUID(),
+      kind,
+      status,
+      amount,
+      receivedOn: null,
+      dueOn: kind === 'transfer' && status === 'pending' ? '2030-01-01' : null,
+      settledOn:
+        status === 'confirmed' || status === 'cleared' ? '2024-06-20' : null,
+      reference: '',
+      bank: '',
+    }
+  }
+
+  const total = (instruments: Instrument[]) =>
+    instruments.reduce((sum, item) => sum + Number(item.amount), 0).toFixed(2)
+
+  async function importHistorical() {
+    return importOk(await entryNew(replacementClientId))
+  }
+
+  async function payment(
+    instruments: Instrument[],
+    destinations: Omit<Destination, 'amount'>[],
+    budgets: string[],
+  ) {
+    const file = await uploadFile(activo.client, replacementClientId)
+    return activo.client.rpc('registrar_documento', {
+      p_datos: {
+        cliente_id: replacementClientId,
+        tipo: 'orden_pago',
+        numero: `op-${crypto.randomUUID()}`,
+        monto: total(instruments),
+        notas: MARCA,
+        finance: {
+          paymentInstruments: instruments,
+          paymentAllocations: destinations.map((destination) => ({
+            instrumentId: destination.instrument.id,
+            budgetId: destination.budgetId,
+            invoiceId: destination.invoiceId,
+            amount: destination.instrument.amount,
+          })),
+        },
+      },
+      p_presupuestos: budgets,
+      p_archivos: [file],
+    })
+  }
+
+  /** Paga la factura completa con un solo medio, destinado a (trabajo, factura). */
+  async function payOk(
+    kind: Kind,
+    amount: string,
+    budgetId: string,
+    invoiceId: string | null,
+    status?: string,
+  ) {
+    const instrument = means(kind, amount, status)
+    const result = await payment(
+      [instrument],
+      [{ instrument, budgetId, invoiceId }],
+      [budgetId],
+    )
+    if (result.error) throw new Error(result.error.message)
+    return { id: result.data as string, instrument }
+  }
+
+  async function redistribute(
+    imported: Result,
+    entry: Entry,
+    rows: {
+      budgetId: string
+      amount: string
+      equipmentStatus: 'unknown' | 'none'
+    }[],
+  ) {
+    const [allocation] = await sql<{ id: string }>(
+      'select id from public.invoice_allocations where invoice_id = $1',
+      [imported.factura_id],
+    )
+    const result = await activo.client.rpc('actualizar_documento', {
+      p_id: imported.factura_id,
+      p_datos: {
+        tipo: 'factura',
+        numero: entry.numero,
+        fecha: entry.fecha,
+        monto: entry.monto,
+        tipo_comprobante: 'FA',
+        fecha_vencimiento: entry.fecha_vencimiento,
+        notas: MARCA,
+        finance: {
+          expectedVersion: 1,
+          correctionReason: 'Atribución histórica confirmada por trabajo',
+          invoiceAllocations: rows.map((row, index) => ({
+            ...(index === 0 ? { id: allocation.id } : {}),
+            budgetId: row.budgetId,
+            equipmentId: null,
+            equipmentStatus: row.equipmentStatus,
+            amount: row.amount,
+            historicalSettledAmount: row.amount,
+          })),
+        },
+      },
+    })
+    if (result.error) throw new Error(result.error.message)
+  }
+
+  async function invoiceState(id: string) {
+    const [row] = await sql(
+      `select round(cobrado, 2)::text as cobrado, round(saldo, 2)::text as saldo, estado_cobro,
+        round(credited_money, 2)::text as credited, round(legacy_settled_amount, 2)::text as legacy,
+        round(pending_check_amount, 2)::text as pending, round(available_amount, 2)::text as available,
+        round(historical_settled_amount, 2)::text as historical,
+        round(effective_historical_amount, 2)::text as effective
+      from public.v_facturas where id = $1`,
+      [id],
+    )
+    return row
+  }
+
+  async function budgetState(id: string) {
+    const [row] = await sql(
+      `select round(saldo, 2)::text as saldo, round(assigned_balance, 2)::text as assigned,
+        round(credited_money, 2)::text as credited, round(legacy_settled_amount, 2)::text as legacy,
+        round(unapplied_advances, 2)::text as advances, round(pending_check_amount, 2)::text as pending,
+        balance_determinate, paid_in_full
+      from public.v_presupuestos where id = $1`,
+      [id],
+    )
+    return row
+  }
+
+  /** La constancia de la carga histórica: nunca cambia. */
+  async function protectedHistory(invoiceId: string) {
+    return sql(
+      `select h.cobrado::text, array(select a.historical_settled_amount::text from public.invoice_allocations a
+        where a.invoice_id = h.factura_id order by a.historical_settled_amount desc) as rows
+      from public.facturas_historicas h where h.factura_id = $1`,
+      [invoiceId],
+    )
+  }
+
+  async function inCollections(invoiceId: string) {
+    return sql(
+      "select importe::text from public.v_inicio_colas where cola = 'cobranzas' and id = $1",
+      [invoiceId],
+    )
+  }
+
+  const historicalInvoice = {
+    cobrado: '1222.50',
+    saldo: '0.00',
+    estado_cobro: 'cobrada',
+    credited: '0.00',
+    legacy: '1222.50',
+    pending: '0.00',
+    available: '1222.50',
+    historical: '1222.50',
+    effective: '1222.50',
+  }
+  const paidInvoice = {
+    ...historicalInvoice,
+    credited: '1222.50',
+    legacy: '0.00',
+    available: '0.00',
+    effective: '0.00',
+  }
+  const paidBudget = {
+    saldo: '0.00',
+    assigned: '0.00',
+    credited: '1222.50',
+    legacy: '0.00',
+    advances: '0.00',
+    pending: '0.00',
+    balance_determinate: true,
+    paid_in_full: true,
+  }
+
+  it('una OP sobre la factura histórica reemplaza su cobro: se cuenta una sola vez y no deja crédito', async () => {
+    const imported = await importHistorical()
+    // Sin OP, la parte histórica cuenta como cobrada pero ya no ocupa lugar en la factura.
+    expect(await invoiceState(imported.factura_id)).toEqual(historicalInvoice)
+    await payOk(
+      'transfer',
+      '1222.50',
+      imported.presupuesto_id,
+      imported.factura_id,
+    )
+    expect(await invoiceState(imported.factura_id)).toEqual(paidInvoice)
+    expect(await budgetState(imported.presupuesto_id)).toEqual(paidBudget)
+    expect(
+      await sql(
+        'select display_status from public.v_presupuestos where id = $1',
+        [imported.presupuesto_id],
+      ),
+    ).toEqual([{ display_status: 'finalizado' }])
+    expect(await protectedHistory(imported.factura_id)).toEqual([
+      { cobrado: '1222.50', rows: ['1222.50'] },
+    ])
+    expect(await inCollections(imported.factura_id)).toEqual([])
+    // El personal lee las columnas nuevas con su sesión.
+    expect(
+      (
+        await activo.client
+          .from('v_facturas')
+          .select(
+            'available_amount, historical_settled_amount, effective_historical_amount',
+          )
+          .eq('id', imported.factura_id)
+      ).data,
+    ).toEqual([
+      {
+        available_amount: 0,
+        historical_settled_amount: 1222.5,
+        effective_historical_amount: 0,
+      },
+    ])
+  })
+
+  it('un pago sin factura del trabajo histórico deja crédito hasta que se aplica a la factura (caso 112789)', async () => {
+    const imported = await importHistorical()
+    const op = await payOk('transfer', '1222.50', imported.presupuesto_id, null)
+    // Es el mismo dinero dos veces: el cobro histórico más el anticipo.
+    expect(await budgetState(imported.presupuesto_id)).toEqual({
+      ...paidBudget,
+      saldo: '-1222.50',
+      assigned: '-1222.50',
+      legacy: '1222.50',
+      advances: '1222.50',
+    })
+    expect(await invoiceState(imported.factura_id)).toEqual(historicalInvoice)
+    const [allocation] = await sql<{ id: string }>(
+      'select a.id from public.payment_allocations a join public.payment_instruments i on i.id = a.instrument_id where i.op_id = $1',
+      [op.id],
+    )
+    const move = (correctionReason?: string) =>
+      activo.client.rpc('actualizar_documento', {
+        p_id: op.id,
+        p_datos: {
+          tipo: 'orden_pago',
+          monto: '1222.50',
+          notas: MARCA,
+          finance: {
+            expectedVersion: 1,
+            ...(correctionReason ? { correctionReason } : {}),
+            paymentInstruments: [op.instrument],
+            paymentAllocations: [
+              {
+                id: allocation.id,
+                instrumentId: op.instrument.id,
+                budgetId: imported.presupuesto_id,
+                invoiceId: imported.factura_id,
+                amount: '1222.50',
+              },
+            ],
+          },
+        },
+      })
+    // La transferencia ya está acreditada: cambiar su destino pide motivo.
+    expect((await move()).error?.message).toMatch(/Indicá el motivo/)
+    expect((await move('Es el cobro de la factura histórica')).error).toBeNull()
+    expect(await budgetState(imported.presupuesto_id)).toEqual(paidBudget)
+    expect(await invoiceState(imported.factura_id)).toEqual(paidInvoice)
+    expect(await protectedHistory(imported.factura_id)).toEqual([
+      { cobrado: '1222.50', rows: ['1222.50'] },
+    ])
+  })
+
+  it('una OP menor que el cobro histórico reemplaza solo esa parte', async () => {
+    const imported = await importHistorical()
+    await payOk('cash', '222.50', imported.presupuesto_id, imported.factura_id)
+    expect(await invoiceState(imported.factura_id)).toEqual({
+      ...historicalInvoice,
+      credited: '222.50',
+      legacy: '1000.00',
+      available: '1000.00',
+      effective: '1000.00',
+    })
+    expect(await budgetState(imported.presupuesto_id)).toEqual({
+      ...paidBudget,
+      credited: '222.50',
+      legacy: '1000.00',
+    })
+  })
+
+  it.each([
+    { name: 'un cheque', kind: 'check', undo: 'rechazarlo' },
+    {
+      name: 'una transferencia programada',
+      kind: 'transfer',
+      undo: 'anular la OP',
+    },
+  ] as const)(
+    '$name por acreditar reserva la factura y reemplaza el cobro histórico; $undo lo devuelve',
+    async ({ kind }) => {
+      const imported = await importHistorical()
+      const op = await payOk(
+        kind,
+        '1222.50',
+        imported.presupuesto_id,
+        imported.factura_id,
+        'pending',
+      )
+      expect(await invoiceState(imported.factura_id)).toEqual({
+        ...historicalInvoice,
+        cobrado: '0.00',
+        saldo: '1222.50',
+        estado_cobro: 'vencida',
+        legacy: '0.00',
+        pending: '1222.50',
+        available: '0.00',
+        effective: '0.00',
+      })
+      expect(await budgetState(imported.presupuesto_id)).toMatchObject({
+        saldo: '1222.50',
+        legacy: '0.00',
+        pending: '1222.50',
+        paid_in_full: false,
+      })
+      expect(await inCollections(imported.factura_id)).toEqual([
+        { importe: '1222.50' },
+      ])
+      const undo =
+        kind === 'check'
+          ? await activo.client.rpc('change_payment_instrument_status', {
+              p_op_id: op.id,
+              p_instrument_id: op.instrument.id,
+              p_expected_version: 1,
+              p_status: 'rejected',
+              p_reason: '',
+            })
+          : await voidFinancialFixture(activo.client, 'anular_documento', {
+              p_id: op.id,
+            })
+      expect(undo.error).toBeNull()
+      expect(await invoiceState(imported.factura_id)).toEqual(historicalInvoice)
+      expect(await budgetState(imported.presupuesto_id)).toEqual({
+        ...paidBudget,
+        credited: '0.00',
+        legacy: '1222.50',
+      })
+      expect(await inCollections(imported.factura_id)).toEqual([])
+      expect(await protectedHistory(imported.factura_id)).toEqual([
+        { cobrado: '1222.50', rows: ['1222.50'] },
+      ])
+    },
+  )
+
+  it('rechaza lo identificado que supera la factura, también entre varias OP', async () => {
+    const imported = await importHistorical()
+    const over = means('cash', '1222.51')
+    expect(
+      (
+        await payment(
+          [over],
+          [
+            {
+              instrument: over,
+              budgetId: imported.presupuesto_id,
+              invoiceId: imported.factura_id,
+            },
+          ],
+          [imported.presupuesto_id],
+        )
+      ).error?.message,
+    ).toMatch(/El cobro y las reservas superan/)
+    await payOk('cash', '1000.00', imported.presupuesto_id, imported.factura_id)
+    const second = means('check', '300.00')
+    expect(
+      (
+        await payment(
+          [second],
+          [
+            {
+              instrument: second,
+              budgetId: imported.presupuesto_id,
+              invoiceId: imported.factura_id,
+            },
+          ],
+          [imported.presupuesto_id],
+        )
+      ).error?.message,
+    ).toMatch(/El cobro y las reservas superan/)
+    expect(await invoiceState(imported.factura_id)).toEqual({
+      ...historicalInvoice,
+      credited: '1000.00',
+      legacy: '222.50',
+      available: '222.50',
+      effective: '222.50',
+    })
+  })
+
+  it('en una factura repartida entre dos trabajos, cada uno admite solo su parte y reemplaza solo su cobro', async () => {
+    const entry = await entryNew(replacementClientId)
+    const imported = await importOk(entry)
+    const otherBudget = await newBudget(
+      activo.client,
+      replacementClientId,
+      MARCA,
+    )
+    await redistribute(imported, entry, [
+      {
+        budgetId: imported.presupuesto_id,
+        amount: '900',
+        equipmentStatus: 'unknown',
+      },
+      { budgetId: otherBudget, amount: '322.50', equipmentStatus: 'none' },
+    ])
+    const tooMuch = means('cash', '1000.00')
+    expect(
+      (
+        await payment(
+          [tooMuch],
+          [
+            {
+              instrument: tooMuch,
+              budgetId: imported.presupuesto_id,
+              invoiceId: imported.factura_id,
+            },
+          ],
+          [imported.presupuesto_id],
+        )
+      ).error?.message,
+    ).toMatch(/La aplicación supera la parte facturada al trabajo/)
+    await payOk('cash', '900.00', imported.presupuesto_id, imported.factura_id)
+    expect(await invoiceState(imported.factura_id)).toEqual({
+      ...historicalInvoice,
+      credited: '900.00',
+      legacy: '322.50',
+      available: '322.50',
+      effective: '322.50',
+    })
+    expect(await budgetState(imported.presupuesto_id)).toEqual({
+      ...paidBudget,
+      credited: '900.00',
+    })
+    expect(await budgetState(otherBudget)).toMatchObject({
+      saldo: '0.00',
+      credited: '0.00',
+      legacy: '322.50',
+      paid_in_full: true,
+    })
+    expect(await protectedHistory(imported.factura_id)).toEqual([
+      { cobrado: '1222.50', rows: ['900.00', '322.50'] },
+    ])
+  })
+
+  it('dos filas del mismo trabajo en la factura se descuentan una sola vez', async () => {
+    const entry = await entryNew(replacementClientId)
+    const imported = await importOk(entry)
+    await redistribute(imported, entry, [
+      {
+        budgetId: imported.presupuesto_id,
+        amount: '622.50',
+        equipmentStatus: 'unknown',
+      },
+      {
+        budgetId: imported.presupuesto_id,
+        amount: '600',
+        equipmentStatus: 'none',
+      },
+    ])
+    await payOk('cash', '1000.00', imported.presupuesto_id, imported.factura_id)
+    expect(await invoiceState(imported.factura_id)).toEqual({
+      ...historicalInvoice,
+      credited: '1000.00',
+      legacy: '222.50',
+      available: '222.50',
+      effective: '222.50',
+    })
+    expect(await budgetState(imported.presupuesto_id)).toEqual({
+      ...paidBudget,
+      credited: '1000.00',
+      legacy: '222.50',
+    })
+  })
+
+  it('al anular la factura histórica, el anticipo cuenta una sola vez y la factura se puede restaurar', async () => {
+    const imported = await importHistorical()
+    await payOk('cash', '222.50', imported.presupuesto_id, imported.factura_id)
+    expect(
+      (
+        await voidFinancialFixture(activo.client, 'anular_documento', {
+          p_id: imported.factura_id,
+        })
+      ).error,
+    ).toBeNull()
+    // 222,50 de la OP más los 1000 históricos que no reemplazó: el total de la factura, no el doble.
+    expect(await budgetState(imported.presupuesto_id)).toEqual({
+      ...paidBudget,
+      saldo: '-1222.50',
+      assigned: '-1222.50',
+      credited: '222.50',
+      legacy: '1000.00',
+      advances: '1222.50',
+      paid_in_full: false,
+    })
+    expect(
+      (
+        await voidFinancialFixture(activo.client, 'restaurar_documento', {
+          p_id: imported.factura_id,
+        })
+      ).error,
+    ).toBeNull()
+    expect(await invoiceState(imported.factura_id)).toEqual({
+      ...historicalInvoice,
+      credited: '222.50',
+      legacy: '1000.00',
+      available: '1000.00',
+      effective: '1000.00',
+    })
+    expect(await budgetState(imported.presupuesto_id)).toEqual({
+      ...paidBudget,
+      credited: '222.50',
+      legacy: '1000.00',
+    })
+  })
+
+  it('no cambia un pago sin destino sobre una factura común (caso 2 de producción)', async () => {
+    const budget = await newBudget(activo.client, replacementClientId, MARCA)
+    const invoiceFile = await uploadFile(activo.client, replacementClientId)
+    const invoice = await activo.client.rpc('registrar_documento', {
+      p_datos: {
+        cliente_id: replacementClientId,
+        tipo: 'factura',
+        tipo_comprobante: 'FA',
+        numero: `fa-${crypto.randomUUID()}`,
+        monto: '1000',
+        fecha_vencimiento: '2024-07-20',
+        notas: MARCA,
+      },
+      p_presupuestos: [budget],
+      p_archivos: [invoiceFile],
+    })
+    expect(invoice.error).toBeNull()
+    const instruments = [
+      means('check', '300.00'),
+      means('check', '200.00', 'cleared'),
+      means('withholding', '100.00'),
+      means('transfer', '400.00', 'pending'),
+    ]
+    const op = await payment(instruments, [], [budget])
+    expect(op.error).toBeNull()
+    expect(await invoiceState(invoice.data!)).toEqual({
+      cobrado: '0.00',
+      saldo: '1000.00',
+      estado_cobro: 'vencida',
+      credited: '0.00',
+      legacy: '0.00',
+      pending: '0.00',
+      available: '1000.00',
+      historical: '0.00',
+      effective: '0.00',
+    })
+    expect(
+      await sql(
+        `select saldo, balance_determinate, linked_unallocated_instrument_count::int as count,
+          linked_unallocated_instrument_amount::text as amount
+        from public.v_presupuestos where id = $1`,
+        [budget],
+      ),
+    ).toEqual([
+      { saldo: null, balance_determinate: false, count: 4, amount: '1000.00' },
+    ])
+    // Lo que hará el atajo: un destino por medio, por lo que le falta, a la única factura del trabajo. Darle su
+    // primer destino a lo ya acreditado o retenido no corrige nada: se guarda sin motivo.
+    const applied = await activo.client.rpc('actualizar_documento', {
+      p_id: op.data!,
+      p_datos: {
+        tipo: 'orden_pago',
+        monto: '1000.00',
+        notas: MARCA,
+        finance: {
+          expectedVersion: 1,
+          paymentInstruments: instruments,
+          paymentAllocations: instruments.map((instrument) => ({
+            instrumentId: instrument.id,
+            budgetId: budget,
+            invoiceId: invoice.data!,
+            amount: instrument.amount,
+          })),
+        },
+      },
+    })
+    expect(applied.error).toBeNull()
+    expect(await invoiceState(invoice.data!)).toMatchObject({
+      cobrado: '300.00',
+      saldo: '700.00',
+      pending: '700.00',
+      available: '0.00',
+    })
+    expect(await budgetState(budget)).toMatchObject({
+      saldo: '700.00',
+      balance_determinate: true,
+      paid_in_full: false,
+    })
   })
 })
 

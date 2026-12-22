@@ -501,7 +501,11 @@ test('resumen exacto y anulación y restauración con motivo', async ({
   await expect(
     page.getByRole('region', { name: 'Resumen financiero' }),
   ).toContainText(
-    '$ 2.783.000,00 de medios de pago sin asignar a un trabajo. Completá “Destino del cobro” en la orden de pago',
+    'Hay $ 2.783.000,00 de medios de pago sin asignar a un trabajo.',
+  )
+  // Dice qué tocar en la orden: el mismo atajo de «Destino del cobro» que va a encontrar al abrirla.
+  await expect(page.locator('[data-payment-order-hint]')).toHaveText(
+    'Abrí la orden de pago OP-SIN-APLICAR y tocá «Aplicar todo a la factura FA FA-SIN-COBRO» en «Destino del cobro». Después guardá.',
   )
   await expect(
     page
